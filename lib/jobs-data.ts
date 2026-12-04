@@ -1,12 +1,12 @@
 import "server-only";
 
+import { createInsforgeServer } from "@/lib/insforge-server";
 import { JOBS_PAGE_SIZE, type JobsQuery } from "@/lib/jobs-query";
-import { getMockJobs } from "@/lib/mock-jobs";
 import { MATCH_THRESHOLD } from "@/lib/utils";
-import type { Job } from "@/types";
+import type { JobListItem } from "@/types";
 
 export type JobsPage = {
-  jobs: Job[];
+  jobs: JobListItem[];
   /** Jobs matching the filters (before paging). */
   total: number;
   /** All of the user's jobs, ignoring filters — tells "no jobs yet" from "no matches". */
@@ -15,9 +15,12 @@ export type JobsPage = {
   pageCount: number;
 };
 
+// Safety bound for the in-memory pass below (a search adds at most 10 jobs).
+const MAX_JOBS_LOADED = 1000;
+
 function compareJobs(sort: JobsQuery["sort"]) {
-  const time = (job: Job) => new Date(job.found_at).getTime();
-  return (a: Job, b: Job): number => {
+  const time = (job: JobListItem) => new Date(job.found_at).getTime();
+  return (a: JobListItem, b: JobListItem): number => {
     if (sort === "newest") return time(b) - time(a);
     if (sort === "oldest") return time(a) - time(b);
     // Match Score: highest first, unscored last, newest breaks ties
@@ -27,10 +30,20 @@ function compareJobs(sort: JobsQuery["sort"]) {
   };
 }
 
-// Feature 09: filters, sorts and pages mock rows in memory.
-// Feature 11: same signature, backed by an InsForge query scoped to userId.
-export async function getJobsPage(query: JobsQuery, now: Date): Promise<JobsPage> {
-  const all = getMockJobs(now);
+// Feature 10: loads the user's jobs (list columns only) and filters/sorts/pages in memory.
+// Feature 11: same signature, with filter/sort/page moved into the query.
+export async function getJobsPage(userId: string, query: JobsQuery): Promise<JobsPage> {
+  const insforge = await createInsforgeServer();
+  const { data, error } = await insforge.database
+    .from("jobs")
+    .select("id, company, title, match_score, salary, found_at")
+    .eq("user_id", userId)
+    .order("found_at", { ascending: false })
+    .limit(MAX_JOBS_LOADED);
+  if (error) throw new Error(`Failed to load jobs: ${error.message}`);
+
+  // PostgREST rows are untyped; the shape is guaranteed by the select + migration
+  const all: JobListItem[] = data ?? [];
   const needle = query.q.toLowerCase();
 
   const filtered = all.filter((job) => {

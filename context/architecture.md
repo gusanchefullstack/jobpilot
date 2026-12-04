@@ -61,9 +61,9 @@
 │       │   ├── generate/route.ts          → Saved profile → one-page resume PDF bytes for preview (no writes)
 │       │   └── extract/route.ts           → Extract profile data from uploaded resume PDF
 ├── agent/
-│   ├── adzuna.ts                          → Adzuna API job discovery + GPT-4o scoring
+│   ├── adzuna.ts                          → discoverJobs(): run row → Adzuna → parallel GPT-4o scoring → upsert per job → logs/events
 │   ├── research.ts                        → Company research — Browserbase + Stagehand + GPT-4o
-│   ├── matcher.ts                         → GPT-4o job matching logic
+│   ├── matcher.ts                         → scoreJob() + buildProfileContext() (GPT-4o, validated by lib/job-match-schema.ts)
 │   ├── extractor.ts                       → GPT-4o job description extraction + structuring
 │   ├── resume-extractor.ts                → Resume PDF text (pdf-parse) → GPT-4o profile fields (Feature 07)
 │   ├── resume-generator.ts                → GPT-4o summary + bullets from profile text only (Feature 08)
@@ -94,7 +94,7 @@
 │   │   ├── ResumePreview.tsx
 │   │   └── CompletionIndicator.tsx
 │   ├── find-jobs/
-│   │   ├── SearchControls.tsx             → title/location form (client; simulated search until 10)
+│   │   ├── SearchControls.tsx             → title/location form (client) → POST /api/agent/find, banner, router.refresh()
 │   │   ├── JobsList.tsx                   → server: requireUser + searchParams → filters, table, pagination, Adzuna credit
 │   │   ├── JobFilters.tsx                 → client: debounced text filter + match/sort selects → URL
 │   │   ├── JobsTable.tsx                  → rows link to /find-jobs/[id]
@@ -124,15 +124,15 @@
 │   ├── resume-pdf.tsx                     → renderToBuffer + one-page check (server-only)
 │   ├── resume-pdf-tokens.ts               → PDF colours/sizes (documented hex exception)
 │   ├── jobs-query.ts                      → Find Jobs URL state: parse/build ?q&match&sort&page, pagination items (client-safe)
-│   ├── jobs-data.ts                       → getJobsPage(query, now) — filter/sort/page (mock in 09, DB in 11; server-only)
+│   ├── jobs-data.ts                       → getJobsPage(userId, query) — user's jobs from InsForge, filter/sort/page in memory (moves into the query in 11; server-only)
 │   ├── job-display.ts                     → scoreTone(), formatFoundAt() relative dates (client-safe)
-│   ├── mock-jobs.ts                       → Feature 09 mock rows (DELETE in 11)
+│   ├── find-jobs.ts                       → find request/response zod schemas + discoveryMessage() banner copy (client-safe)
+│   ├── job-match-schema.ts                → zod schema for GPT match output (score clamped, skill lists repaired)
 │   ├── utils.ts                           → MATCH_THRESHOLD (70) + shared helpers
 │   ├── browserbase.ts                     → Browserbase session creation + management
 │   ├── stagehand.ts                       → Stagehand initialisation with Browserbase session
-│   ├── adzuna.ts                          → Adzuna API client
-│   ├── posthog-client.ts                  → PostHog browser client
-│   └── posthog-server.ts                  → PostHog server client
+│   ├── adzuna.ts                          → Adzuna client: parseLocation(), searchJobs(), toJobType(), formatSalary() (server-only)
+│   └── posthog-server.ts                  → createPostHogServer() — posthog-node, flushAt 1 / flushInterval 0 (null when unconfigured)
 └── types/
     └── index.ts                           → Global TypeScript types
 ```
