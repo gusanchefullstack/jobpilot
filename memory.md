@@ -1,62 +1,73 @@
-# Memory — Feature 08 Resume PDF Generation (built, PR #6 open)
+# Memory — Feature 10 Adzuna Job Discovery (built, PR #8 open)
 
 Last updated: 2026-12-04
 
 ## What was built
 
-- Feature 08 is committed (`3705369`) on `feature/08-resume-pdf` and pushed. PR #6 against `main` is open, not merged.
+- Feature 10 is committed as `53fa277` on `feature/10-adzuna-discovery` and pushed.
+- **PR #8** targets `feature/09-find-jobs-ui`, because it is stacked on **PR #7** (Feature 09), which is still open against `main`. When #7 merges, retarget #8 to `main` (rebase if needed).
 - New files:
-  - `app/api/resume/generate/route.ts` (POST, returns PDF bytes for preview)
-  - `agent/resume-generator.ts` (GPT-4o rewrite of the summary and bullets)
-  - `lib/resume-generation.ts` (gating, GPT input, caps, render model)
-  - `lib/generated-resume-schema.ts`
-  - `lib/resume-pdf.tsx` (render, page count, tight re-render)
-  - `lib/resume-pdf-tokens.ts`
-  - `components/resume/ResumeDocument.tsx`
-- Modified:
-  - `ProfileEditor` tracks the saved state (`saved` / `isDirty` / `generateBlockedReason`).
-  - `ProfileForm` gets an `onSaved` prop.
-  - `ResumeUpload` gets the Generate button, a preview panel and the keep path, which reuses the Feature 06 upload.
-- Added dependency `@react-pdf/renderer` ^4.9.2.
-- Context docs updated: `architecture.md`, `library-docs.md`, `build-plan.md` §08, `progress-tracker.md` and `ui-registry.md`. Status is Phase 3, next = 09.
+  - `lib/adzuna.ts`: Adzuna client (server-only), `parseLocation`, `formatSalary`, `toJobType`.
+  - `agent/matcher.ts`: GPT-4o scoring.
+  - `lib/job-match-schema.ts`: zod schema for GPT output.
+  - `agent/adzuna.ts`: `discoverJobs`, which manages the run lifecycle, scoring and upserts.
+  - `lib/find-jobs.ts`: request/response schemas and banner copy (client-safe).
+  - `lib/posthog-server.ts`: server-side PostHog client.
+  - `app/api/agent/find/route.ts`: the POST endpoint.
+- Changed:
+  - `lib/jobs-data.ts` reads real rows; its signature is now `getJobsPage(userId, query)`.
+  - `SearchControls` calls the API, then `router.refresh()`.
+  - `JobsList` and `JobsTable`; `JobListItem` added in `types/index.ts`.
+- `lib/mock-jobs.ts` was deleted. `posthog-node` was added as a dependency.
+- Context docs updated: `progress-tracker.md` (Last = 10, Next = 11), `architecture.md`, `library-docs.md`, `ui-registry.md`.
 
 ## Decisions made
 
-- **Preview-then-replace:** the generate route writes nothing; "Use as my resume" / "Replace my resume" uploads the blob from the browser to `{uid}/resume.pdf` and calls `saveResume()`.
-- **Source:** the generated resume comes only from the SAVED profile. Generate is disabled while the form is dirty.
-- **Minimum:** name + phone; email comes from the session.
-- **GPT's job:** it writes only the summary and the per-role bullets. Each role's bullets come only from that role's description, and `summaryContext` feeds the summary only. Separate facts are never merged, and tense follows `isCurrent`.
-- **One page:** caps → pdf-parse page count → one re-render with TIGHT caps → `ResumeTooLongError`. Never `wrap={false}`, because it clips.
-- **Colours:** PDF colours are hex in `lib/resume-pdf-tokens.ts`, a documented exception to the no-hex rule.
+- **Runs and jobs:**
+  - One Find Jobs click = one `agent_runs` row (`running` → `completed`/`failed`).
+  - `jobs_found` = listings saved this run (at most 10), not Adzuna's `count`.
+- **Strong match** = `match_score >= MATCH_THRESHOLD` (70). Every job is saved whatever its score.
+- **Repeat jobs:** upsert on `(user_id, adzuna_id)` refreshes the score, `run_id` and `found_at`.
+- **Request model:** one synchronous request; parallel scoring with `Promise.allSettled`; each job is upserted as soon as it is scored; no server-side lock.
+- **Profile required:** a profile with at least one skill, otherwise 422 with a profile link. Checked before creating a run or calling Adzuna.
+- **Failures:**
+  - Scoring fails: the job is saved unscored with a `warning` log that carries its `job_id`.
+  - Adzuna fails, or every save fails: run `failed` and a generic 500.
+  - Zero results: run `completed` with a "No jobs found" message.
+- **Location parsing** is keyword-based, with no GPT call:
+  - Country detection order: country names, then a trailing region code, then cities, then the default `us`.
+  - "remote" moves into `what`.
+  - A location that is only a country name omits `where`.
+- **Data loading:** the DB read was pulled forward from Feature 11. Filtering, sorting and paging are still done in memory (limit 1000). Feature 11 should move them into the query.
 
 ## Problems solved
 
-- First live GPT run invented facts: skills moved into bullets, separate figures merged, and the current role in past tense. Fixed by splitting the GPT input into summaryContext and roles, and with stricter prompt rules.
-- A stray "·-" appeared at line ends in skills. Fixed by joining skills with ", ".
-- InsForge CLI: `npx -y @insforge/cli db query ...`. The `npx insforge` form fails.
-  - `storage.objects` uses `uploaded_at`; it has no `updated_at` column.
-- Chrome's PDF viewer can't be screenshotted. Render pages locally with pdf-parse `getScreenshot` instead.
+- Adzuna behaviour:
+  - `where=Remote` returns 0 results; appending "remote" to `what` works.
+  - `where=UK` only matches listings whose location is literally "UK".
+  - "London" searched in `us` matches a place in California, so country detection matters.
+- A global regex `.test()` kept its `lastIndex` between calls, so remote detection now uses a non-global regex.
+- Adzuna titles can have leading spaces, so they are trimmed before saving and logging.
+- A GPT `max_completion_tokens` limit of 300 truncated replies; raised to 400, and `finish_reason === "length"` is treated as a failure.
 
 ## Current state
 
-- **Verified:**
-  - live Generate returns a one-page PDF;
-  - Discard leaves storage untouched;
-  - the dirty-form gating works;
-  - signed-out requests get 401;
-  - test renders fit one page, including a profile that needed the tight re-render;
-  - tsc, lint and build pass.
-- **Not verified:** the keep path ("Use as my resume"), because it overwrites the user's real CV. The server 422 path is also unexercised, because the client gating blocks it.
-- **Expected behaviour:** Extract on a name+phone-only generated PDF returns the "<100 chars" 422.
+- **Verified against the live APIs:**
+  - searches for New York, Remote, London (£ salaries) and Toronto, ON;
+  - repeat searches update rows instead of duplicating them;
+  - the 422 banner and its profile link;
+  - the unscored path (forced, then reverted);
+  - PostHog event counts;
+  - `tsc`, `eslint` and `next build` all pass.
+- **Not tested:** the run failing because Adzuna is down.
+- **Test data:** the dev account has about 40 real jobs and 5 runs.
+- **Uncommitted:** only this `memory.md`.
 
 ## Next session starts with
 
-1. If the user approves (after they keep a copy of their CV), test the keep path:
-   - the storage object's size and `uploaded_at` change;
-   - `resume_pdf_key` stays `{uid}/resume.pdf`;
-   - Extract works on the generated PDF.
-2. Get PR #6 merged, then start Feature 09 (see `context/build-plan.md`) with `/architect`.
+1. Check whether PR #7 and PR #8 have merged. If #7 merged, retarget #8 to `main`.
+2. Then run `/architect feature 11`: read `context/build-plan.md` and `progress-tracker.md` for its scope. It likely includes moving the filtering, sorting and paging into the DB query.
 
 ## Open questions
 
-- Should the keep path be tested on the live profile, or with a throwaway test account?
+- Should the Adzuna-down / failed-run path get a deliberate test (for example a bad `ADZUNA_APP_ID` locally)?
