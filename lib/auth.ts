@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { io } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { DEFAULT_ACCESS_TOKEN_COOKIE } from "@insforge/sdk/ssr";
@@ -17,6 +18,10 @@ export type SessionUser = {
 export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const cookieStore = await cookies();
   if (!cookieStore.get(DEFAULT_ACCESS_TOKEN_COOKIE)?.value) return null;
+
+  // The SDK reads Date.now() (token expiry). With partialPrefetching, cookies()
+  // can resolve during a runtime prerender, so mark the rest as request-time IO.
+  await io();
 
   const insforge = await createInsforgeServer();
   const { data, error } = await insforge.auth.getCurrentUser();
