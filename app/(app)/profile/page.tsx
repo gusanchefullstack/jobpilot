@@ -2,8 +2,7 @@ import { Suspense } from "react";
 import { CircleAlert } from "lucide-react";
 
 import { CompletionIndicator } from "@/components/profile/CompletionIndicator";
-import { ProfileForm } from "@/components/profile/ProfileForm";
-import { ResumeUpload } from "@/components/profile/ResumeUpload";
+import { ProfileEditor } from "@/components/profile/ProfileEditor";
 import { requireUser } from "@/lib/auth";
 import { getProfileCompletion } from "@/lib/profile-completion";
 import { emptyProfileFormData, getProfile } from "@/lib/profile-data";
@@ -44,8 +43,11 @@ async function ProfileContent() {
   return (
     <>
       <CompletionIndicator completion={getProfileCompletion(formData)} />
-      <ResumeUpload userId={user.id} existingResumeKey={profile?.resume_pdf_key ?? null} />
-      <ProfileForm initialData={formData} />
+      <ProfileEditor
+        initialData={formData}
+        userId={user.id}
+        existingResumeKey={profile?.resume_pdf_key ?? null}
+      />
     </>
   );
 }

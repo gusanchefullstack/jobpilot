@@ -1,20 +1,34 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { CircleAlert, CloudUpload, FileText, LoaderCircle } from "lucide-react";
+import { CircleAlert, CloudUpload, FileText, LoaderCircle, Sparkles } from "lucide-react";
 
 import { saveResume } from "@/actions/profile";
+import {
+  extractedProfileSchema,
+  type ExtractedProfile,
+} from "@/lib/extracted-profile-schema";
 import { insforge } from "@/lib/insforge-client";
 
 type Props = {
   userId: string;
   // profiles.resume_pdf_key — set once a resume has been uploaded before
   existingResumeKey: string | null;
+  onExtracted: (extracted: ExtractedProfile) => void;
 };
 
 type UploadStatus = "idle" | "uploading" | "uploaded";
 
 const UPLOAD_ERROR = "We couldn't upload your resume. Please try again.";
+const EXTRACT_ERROR = "We couldn't read your resume. Please try again.";
+
+// Route returns { success, data?, error? }; read the error text without trusting the shape
+function readError(body: unknown): string | null {
+  if (typeof body === "object" && body !== null && "error" in body && typeof body.error === "string") {
+    return body.error;
+  }
+  return null;
+}
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
@@ -34,12 +48,14 @@ function formatSize(bytes: number): string {
 // Uploads straight from the browser to resumes/{user_id}/resume.pdf (the private
 // bucket's path-scoped RLS allows only the owner's folder; same key = overwrite),
 // then records url + key on the profile via the saveResume Server Action.
-export function ResumeUpload({ userId, existingResumeKey }: Props) {
+export function ResumeUpload({ userId, existingResumeKey, onExtracted }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [status, setStatus] = useState<UploadStatus>("idle");
   const [error, setError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+
+  const [isExtracting, setIsExtracting] = useState(false);
 
   const isUploading = status === "uploading";
 
@@ -69,8 +85,36 @@ export function ResumeUpload({ userId, existingResumeKey }: Props) {
     }
   }
 
+  // Asks the server to read the stored resume; the result only fills the form
+  async function extractResume() {
+    setIsExtracting(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/resume/extract", { method: "POST" });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        setError(readError(body) ?? EXTRACT_ERROR);
+        return;
+      }
+      const data =
+        typeof body === "object" && body !== null && "data" in body ? body.data : null;
+      // Re-validate on the client so the form only ever receives the expected shape
+      const parsed = extractedProfileSchema.safeParse(data);
+      if (!parsed.success) {
+        setError(EXTRACT_ERROR);
+        return;
+      }
+      onExtracted(parsed.data);
+    } catch (extractFailure) {
+      console.error("[ResumeUpload] extract failed", extractFailure);
+      setError(EXTRACT_ERROR);
+    } finally {
+      setIsExtracting(false);
+    }
+  }
+
   function handleFile(candidate: File | undefined) {
-    if (!candidate || isUploading) return;
+    if (!candidate || isUploading || isExtracting) return;
     const problem = validateResume(candidate);
     if (problem) {
       setError(problem);
@@ -80,7 +124,7 @@ export function ResumeUpload({ userId, existingResumeKey }: Props) {
   }
 
   function openPicker() {
-    if (!isUploading) inputRef.current?.click();
+    if (!isUploading && !isExtracting) inputRef.current?.click();
   }
 
   const hasResume = status === "uploaded" || existingResumeKey !== null;
@@ -154,7 +198,7 @@ export function ResumeUpload({ userId, existingResumeKey }: Props) {
       )}
 
       {hasResume && !isUploading && (
-        <div className="mt-4 flex items-center gap-3 rounded-md border border-border bg-surface-secondary px-3 py-2.5">
+        <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-surface-secondary px-3 py-2.5">
           <FileText aria-hidden className="size-4 shrink-0 text-accent" />
           <span className="min-w-0 flex-1 truncate text-sm font-medium text-text-primary">
             {file?.name ?? "resume.pdf"}
@@ -162,6 +206,19 @@ export function ResumeUpload({ userId, existingResumeKey }: Props) {
           <span className="text-xs text-text-muted">
             {file ? `${formatSize(file.size)} · Uploaded` : "Resume on file"}
           </span>
+          <button
+            type="button"
+            onClick={() => void extractResume()}
+            disabled={isExtracting}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-accent/30 bg-accent-muted px-3 py-1.5 text-sm font-medium text-accent hover:bg-accent-light disabled:opacity-60"
+          >
+            {isExtracting ? (
+              <LoaderCircle aria-hidden className="size-4 animate-spin" />
+            ) : (
+              <Sparkles aria-hidden className="size-4" />
+            )}
+            {isExtracting ? "Extracting…" : "Extract from Resume"}
+          </button>
         </div>
       )}
 

@@ -7,8 +7,8 @@ Update this file after every completed feature. Any AI agent reading this should
 ## Current Status
 
 **Phase:** 2 — Profile Page
-**Last completed:** 06 Profile Save Logic
-**Next:** 07 AI Profile Extraction from Resume
+**Last completed:** 07 AI Profile Extraction from Resume
+**Next:** 08 Resume PDF Generation from Profile
 
 ---
 
@@ -25,7 +25,7 @@ Update this file after every completed feature. Any AI agent reading this should
 
 - [x] 05 Profile Page — Full UI
 - [x] 06 Profile Save Logic
-- [ ] 07 AI Profile Extraction from Resume
+- [x] 07 AI Profile Extraction from Resume
 - [ ] 08 Resume PDF Generation from Profile
 
 ### Phase 3 — Find Jobs Page
@@ -73,6 +73,10 @@ Update this file after every completed feature. Any AI agent reading this should
 - 2026-12-04 — 06 Resume: uploaded **from the browser** (`lib/insforge-client.ts`) to `resumes/{user_id}/resume.pdf` as soon as a valid file is picked — keeps the 5MB file off the 1MB Server Action body limit. SDK `upload()` has PUT semantics (same key overwrites; no upsert flag). Then `saveResume({ url, key })` checks `key === \`${user.id}/resume.pdf\`` and upserts `resume_pdf_url/key`. Independent of Save Profile.
 - 2026-12-04 — 06 Read: `lib/profile-data.ts` `getProfile()` uses `.maybeSingle()` (no row → blank form via `emptyProfileFormData(email)`); a real read error renders an error card instead of a blank form so users can't save over their data. `requireUser()` is called outside the actions' try/catch so its `redirect()` isn't swallowed.
 
+- 2026-12-04 — 07 Extract: `POST /api/resume/extract` reads the stored resume by `resume_pdf_key` (server client, user JWT), pdf-parse v2 → text (<100 chars → "Could not extract text…" 422, no GPT call), GPT-4o `json_object` / temp 0.3 / `max_completion_tokens` 800 (truncation = failure) in `agent/resume-extractor.ts`. Never writes the DB — returns data for the form; user saves via `saveProfile()`.
+- 2026-12-04 — 07 Validation: `lib/extracted-profile-schema.ts` is lenient — every field repairs or falls back via `.catch()` (unknown enums → null, "2022" → "2022-01", "Present" → current role, max 3 roles, degree matched to `DEGREE_OPTIONS`); only a non-object response fails. Client re-validates the route response with the same schema (no `as`).
+- 2026-12-04 — 07 Merge: `lib/merge-extracted-profile.ts` — resume wins where it found a value; null/empty keeps the user's value; skills/industries unioned; job titles / preferred locations / work experience / education replaced when present; email never touched. Form state lifted into `ProfileEditor` (client) so the Resume card can fill it; `ProfileForm` remounts via `key` after extract/undo so comma-list inputs resync. Undo restores the pre-extraction snapshot.
+
 ---
 
 ## Notes
@@ -84,6 +88,7 @@ _Add notes here as the build progresses — workarounds, patterns, anything that
 - 02 Auth: OAuth currently uses InsForge's shared dev OAuth apps (consent screen says "InsForge Platform"). Configure our own Google/GitHub OAuth apps in the InsForge dashboard before launch.
 - 05 Profile UI (bug fix in `lib/auth.ts`): with `partialPrefetching` on, `cookies()` can resolve during a runtime prerender, and the InsForge SDK's `Date.now()` (token expiry) then raised "unstable value `Date.now()` while prerendering" on every protected page once a user was signed in. Fixed with `await io()` (from `next/cache`) after the cookie check in `getCurrentUser()`. Any new helper that reads time/randomness after request data needs the same.
 - 05/06 Profile: Generate Resume from Profile is still inert (Feature 08); no view/download link for the stored resume yet (private bucket → needs `createSignedUrl`). Navbar active state still deferred to Feature 14.
+- 07: `OPENAI_API_KEY` must be in `.env.local` (restart `next dev` after adding). Without it the route returns 503 "Resume extraction isn't available right now…". GPT output varies slightly between runs on ambiguous resumes (e.g. senior vs lead) — the review-then-save step is the guard.
 - 06: first behavioral RLS check passed — owner upsert on `profiles` and owner upload/overwrite in `resumes/{uid}/` work with the user's JWT. Cross-user denial was not exercised from the browser.
 - 02 Auth: `/dashboard`, `/profile`, `/find-jobs`, `/find-jobs/[id]` are `PagePlaceholder` stubs until their features land. New protected pages/actions/route handlers must call `requireUser()`.
 - Next 16 + Cache Components: run `npx next typegen` after adding routes so `PageProps<"/route">` types exist for `tsc`.

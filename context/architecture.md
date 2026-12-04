@@ -65,6 +65,7 @@
 │   ├── research.ts                        → Company research — Browserbase + Stagehand + GPT-4o
 │   ├── matcher.ts                         → GPT-4o job matching logic
 │   ├── extractor.ts                       → GPT-4o job description extraction + structuring
+│   ├── resume-extractor.ts                → Resume PDF text (pdf-parse) → GPT-4o profile fields (Feature 07)
 │   └── types.ts                           → Agent-specific TypeScript types
 ├── actions/
 │   ├── auth.ts                            → OAuth start + sign out (createAuthActions)
@@ -109,6 +110,8 @@
 │   ├── profile-completion.ts              → completion % + missing fields (never stored)
 │   ├── profile-options.ts                 → dropdown options, parseOption(), MAX_WORK_EXPERIENCE
 │   ├── profile-form.ts                    → Profile row → ProfileFormData
+│   ├── extracted-profile-schema.ts        → lenient zod schema for GPT extraction output (per-field .catch)
+│   ├── merge-extracted-profile.ts         → merge extraction into form state (resume wins where found)
 │   ├── browserbase.ts                     → Browserbase session creation + management
 │   ├── stagehand.ts                       → Stagehand initialisation with Browserbase session
 │   ├── adzuna.ts                          → Adzuna API client

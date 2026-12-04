@@ -13,7 +13,8 @@ import { WorkExperienceSection } from "@/components/profile/WorkExperienceSectio
 import type { ProfileFieldUpdater, ProfileFormData } from "@/types";
 
 type Props = {
-  initialData: ProfileFormData;
+  data: ProfileFormData;
+  onChange: ProfileFieldUpdater;
 };
 
 type SaveResult = {
@@ -21,15 +22,14 @@ type SaveResult = {
   error?: string;
 };
 
-// Holds the whole profile as one controlled object and sends it to the
+// Renders the profile sections for state owned by ProfileEditor and sends it to the
 // saveProfile() Server Action on submit. revalidatePath refreshes the banner.
-export function ProfileForm({ initialData }: Props) {
-  const [data, setData] = useState<ProfileFormData>(initialData);
+export function ProfileForm({ data, onChange }: Props) {
   const [result, setResult] = useState<SaveResult | null>(null);
   const [isSaving, startSaving] = useTransition();
 
   const updateField: ProfileFieldUpdater = (key, value) => {
-    setData((previous) => ({ ...previous, [key]: value }));
+    onChange(key, value);
     setResult(null);
   };
 

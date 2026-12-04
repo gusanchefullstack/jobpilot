@@ -573,6 +573,8 @@ const result = JSON.parse(response.choices[0].message.content!);
 - `0.3` — matching, scoring, extraction, research synthesis — deterministic results
 - `0.7` — resume generation — natural variation
 
+**SDK:** `openai` 7.x — use `max_completion_tokens` (`max_tokens` is deprecated in the SDK types). If `finish_reason === "length"` the JSON is truncated: treat as a failure. `OPENAI_API_KEY` lives in `.env.local` (server-only, never `NEXT_PUBLIC_`).
+
 **Max tokens:**
 
 - Job matching + scoring: `300`
@@ -712,26 +714,23 @@ Only use these — others are silently ignored:
 
 ### Extract Text from Uploaded Resume
 
+Installed: `pdf-parse` 2.4.5 — **v2 API** (class-based; the v1 `pdf(buffer)` default export is gone). Used in `agent/resume-extractor.ts`.
+
 ```typescript
-import pdf from "pdf-parse";
+import { PDFParse } from "pdf-parse";
 
-// In API route handling resume upload
-export async function POST(req: NextRequest) {
-  const formData = await req.formData();
-  const file = formData.get("resume") as File;
-  const arrayBuffer = await file.arrayBuffer();
-  const buffer = Buffer.from(arrayBuffer);
-
-  const pdfData = await pdf(buffer);
-  const extractedText = pdfData.text; // raw text content
-
-  // Send to GPT-4o for structured extraction
+const parser = new PDFParse({ data: pdfBytes }); // Uint8Array from storage download
+try {
+  const { text } = await parser.getText();
+} finally {
+  await parser.destroy(); // always free pdfjs resources
 }
 ```
 
 **Rules:**
 
 - Server-side only — never import in client components
-- `pdfData.text` is raw unformatted text — GPT-4o handles the structure extraction
+- `next.config.ts` must keep `serverExternalPackages: ["pdf-parse", "@napi-rs/canvas"]` (pdfjs worker + native canvas binding can't be bundled)
+- The resume is read from storage by `profiles.resume_pdf_key` with the user's JWT (`storage.from("resumes").download(key)` → Blob) — never re-uploaded through the route
 - Always handle parse errors — some PDFs are image-based and return empty text
-- If `pdfData.text` is empty or very short — return error to user: "Could not extract text from this PDF. Please try a different file."
+- If the trimmed text is under ~100 characters — return error to user: "Could not extract text from this PDF. Please try a different file." (no GPT call)
