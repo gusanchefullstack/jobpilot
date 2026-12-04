@@ -7,6 +7,7 @@ import { ProfileForm } from "@/components/profile/ProfileForm";
 import { ResumeUpload } from "@/components/profile/ResumeUpload";
 import type { ExtractedProfile } from "@/lib/extracted-profile-schema";
 import { mergeExtractedProfile } from "@/lib/merge-extracted-profile";
+import { canGenerateResume, RESUME_MINIMUM_MESSAGE } from "@/lib/resume-generation";
 import type { ProfileFieldUpdater, ProfileFormData } from "@/types";
 
 type Props = {
@@ -20,10 +21,15 @@ type ExtractionNotice = {
   previous: ProfileFormData;
 };
 
+const UNSAVED_CHANGES_MESSAGE = "Save your profile to include your latest changes.";
+
 // Owns the profile form state so the Resume card's "Extract from Resume" can fill it.
 // Extraction only changes local state — nothing is saved until Save Profile.
+// Also tracks the last SAVED data: Generate reads the saved row, so it is blocked
+// while the form has unsaved changes or the saved profile lacks name + phone.
 export function ProfileEditor({ initialData, userId, existingResumeKey }: Props) {
   const [data, setData] = useState<ProfileFormData>(initialData);
+  const [saved, setSaved] = useState<ProfileFormData>(initialData);
   const [notice, setNotice] = useState<ExtractionNotice | null>(null);
   // Remounts the form after extract/undo so inputs with local text (comma lists) resync
   const [formVersion, setFormVersion] = useState(0);
@@ -46,12 +52,20 @@ export function ProfileEditor({ initialData, userId, existingResumeKey }: Props)
     setFormVersion((version) => version + 1);
   }
 
+  const isDirty = JSON.stringify(data) !== JSON.stringify(saved);
+  const generateBlockedReason = isDirty
+    ? UNSAVED_CHANGES_MESSAGE
+    : canGenerateResume(saved)
+      ? null
+      : RESUME_MINIMUM_MESSAGE;
+
   return (
     <>
       <ResumeUpload
         userId={userId}
         existingResumeKey={existingResumeKey}
         onExtracted={handleExtracted}
+        generateBlockedReason={generateBlockedReason}
       />
 
       {notice && (
@@ -88,7 +102,7 @@ export function ProfileEditor({ initialData, userId, existingResumeKey }: Props)
         </div>
       )}
 
-      <ProfileForm key={formVersion} data={data} onChange={updateField} />
+      <ProfileForm key={formVersion} data={data} onChange={updateField} onSaved={setSaved} />
     </>
   );
 }

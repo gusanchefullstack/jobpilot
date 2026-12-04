@@ -15,6 +15,8 @@ import type { ProfileFieldUpdater, ProfileFormData } from "@/types";
 type Props = {
   data: ProfileFormData;
   onChange: ProfileFieldUpdater;
+  // Called with exactly what was saved, so the editor can track unsaved changes
+  onSaved: (saved: ProfileFormData) => void;
 };
 
 type SaveResult = {
@@ -24,7 +26,7 @@ type SaveResult = {
 
 // Renders the profile sections for state owned by ProfileEditor and sends it to the
 // saveProfile() Server Action on submit. revalidatePath refreshes the banner.
-export function ProfileForm({ data, onChange }: Props) {
+export function ProfileForm({ data, onChange, onSaved }: Props) {
   const [result, setResult] = useState<SaveResult | null>(null);
   const [isSaving, startSaving] = useTransition();
 
@@ -36,8 +38,11 @@ export function ProfileForm({ data, onChange }: Props) {
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setResult(null);
+    const submitted = data;
     startSaving(async () => {
-      setResult(await saveProfile(data));
+      const saved = await saveProfile(submitted);
+      setResult(saved);
+      if (saved.success) onSaved(submitted);
     });
   }
 

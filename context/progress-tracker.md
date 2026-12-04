@@ -6,9 +6,9 @@ Update this file after every completed feature. Any AI agent reading this should
 
 ## Current Status
 
-**Phase:** 2 — Profile Page
-**Last completed:** 07 AI Profile Extraction from Resume
-**Next:** 08 Resume PDF Generation from Profile
+**Phase:** 3 — Find Jobs Page
+**Last completed:** 08 Resume PDF Generation from Profile
+**Next:** 09 Find Jobs Page — Full UI
 
 ---
 
@@ -26,7 +26,7 @@ Update this file after every completed feature. Any AI agent reading this should
 - [x] 05 Profile Page — Full UI
 - [x] 06 Profile Save Logic
 - [x] 07 AI Profile Extraction from Resume
-- [ ] 08 Resume PDF Generation from Profile
+- [x] 08 Resume PDF Generation from Profile
 
 ### Phase 3 — Find Jobs Page
 
@@ -77,6 +77,11 @@ Update this file after every completed feature. Any AI agent reading this should
 - 2026-12-04 — 07 Validation: `lib/extracted-profile-schema.ts` is lenient — every field repairs or falls back via `.catch()` (unknown enums → null, "2022" → "2022-01", "Present" → current role, max 3 roles, degree matched to `DEGREE_OPTIONS`); only a non-object response fails. Client re-validates the route response with the same schema (no `as`).
 - 2026-12-04 — 07 Merge: `lib/merge-extracted-profile.ts` — resume wins where it found a value; null/empty keeps the user's value; skills/industries unioned; job titles / preferred locations / work experience / education replaced when present; email never touched. Form state lifted into `ProfileEditor` (client) so the Resume card can fill it; `ProfileForm` remounts via `key` after extract/undo so comma-list inputs resync. Undo restores the pre-extraction snapshot.
 
+- 2026-12-04 — 08 Generate (deviates from build-plan §08, agreed in /architect): **preview, then replace.** `POST /api/resume/generate` reads the SAVED profile row, renders a PDF and returns the bytes (`application/pdf`; errors keep the JSON shape) — it never writes storage or the DB. The Resume card shows Open preview / Download (blob URL, revoked on discard/replace/unmount) + Discard / "Use as my resume" ("Replace my resume" when one exists). Keeping it reuses the 06 path exactly: `File` → browser upload to `resumes/{uid}/resume.pdf` → `saveResume()`. One active resume per user, so it replaces the uploaded original.
+- 2026-12-04 — 08 Source & gating: the profile is the only source (Generate never reads the uploaded CV — fill experience via Extract + Save). `ProfileEditor` keeps a last-saved snapshot (`ProfileForm` `onSaved`); Generate is disabled while the form is dirty ("Save your profile to include your latest changes.") or when the saved profile lacks name + phone (`canGenerateResume()` in `lib/resume-generation.ts`, re-checked by the route → 422). Empty sections are omitted, never padded.
+- 2026-12-04 — 08 GPT: `agent/resume-generator.ts` returns only `summary` + `bullets[]` per role, keyed by input index (`lib/generated-resume-schema.ts`, strict structure); gpt-4o JSON mode, temp 0.4, `max_completion_tokens` 900, truncation = failure. It rewrites existing role descriptions only; facts (contact, company, title, dates, education, skills) are rendered verbatim from the row. Roles with no description aren't sent and get no bullets; bullets for indexes not sent are dropped. No material (e.g. name + phone only) → no GPT call, so that path works without `OPENAI_API_KEY`.
+- 2026-12-04 — 08 One page: `lib/resume-pdf.tsx` renders with normal wrapping (not `wrap={false}`, which clips), counts pages with pdf-parse v2 `getInfo().total`, and re-renders once with `TIGHT_RESUME_CAPS` if >1 page (no second GPT call); still >1 → 500. Worst case (3 roles × 4 bullets × 180 chars, 480-char summary, 24 skills) fits with the default caps.
+- 2026-12-04 — 08 PDF styling — **documented exception to the no-hex rule:** react-pdf can't read CSS variables, so `lib/resume-pdf-tokens.ts` holds literal colours mirroring `ui-tokens.md` (one file only). Built-in Helvetica (WinAnsi: `•`, `–`, `·` render fine; non-Latin text would not). Hyphenation disabled (`Font.registerHyphenationCallback`); skills are comma-separated because react-pdf breaks lines after `·` with a stray hyphen. `components/resume/ResumeDocument.tsx` and `lib/resume-pdf.tsx` import `server-only` (resolved by Next; no package needed).
 ---
 
 ## Notes
@@ -87,8 +92,11 @@ _Add notes here as the build progresses — workarounds, patterns, anything that
 - 02 Auth: backend `allowed_redirect_urls` = `http://localhost:3000`, `http://localhost:3000/api/auth/callback` (managed in `insforge.toml` → `npx -y @insforge/cli config apply`). Add the production URL before deploying, and set `NEXT_PUBLIC_APP_URL` per environment.
 - 02 Auth: OAuth currently uses InsForge's shared dev OAuth apps (consent screen says "InsForge Platform"). Configure our own Google/GitHub OAuth apps in the InsForge dashboard before launch.
 - 05 Profile UI (bug fix in `lib/auth.ts`): with `partialPrefetching` on, `cookies()` can resolve during a runtime prerender, and the InsForge SDK's `Date.now()` (token expiry) then raised "unstable value `Date.now()` while prerendering" on every protected page once a user was signed in. Fixed with `await io()` (from `next/cache`) after the cookie check in `getCurrentUser()`. Any new helper that reads time/randomness after request data needs the same.
-- 05/06 Profile: Generate Resume from Profile is still inert (Feature 08); no view/download link for the stored resume yet (private bucket → needs `createSignedUrl`). Navbar active state still deferred to Feature 14.
+- 05/06 Profile: no view/download link for the stored resume yet (private bucket → needs `createSignedUrl`); the generated preview can be opened/downloaded before it is kept. Navbar active state still deferred to Feature 14.
 - 07: `OPENAI_API_KEY` must be in `.env.local` (restart `next dev` after adding). Without it the route returns 503 "Resume extraction isn't available right now…". GPT output varies slightly between runs on ambiguous resumes (e.g. senior vs lead) — the review-then-save step is the guard.
+- 08: verified in the browser — Generate → one-page preview from the saved profile; Discard leaves the stored object untouched (same size/`uploaded_at`); unsaved edit disables Generate with the hint and reverting re-enables it. Fixture renders: worst case and name/phone-only (no GPT) fit one page; an overflow fixture at schema max lengths spills on the first pass and fits after the tight-caps re-render (so the too-long 500 is a guard only). **Not yet exercised:** "Use as my resume" against the live profile (overwrites the user's real CV — needs their go-ahead) and the server 422 (client gating blocks it first).
+- 08 GPT accuracy: the first live run put skills ("React and Node.js") into a role's bullets and merged FY23–FY25 with the FY21 figure. Fixed by splitting the input into `summaryContext` (summary only) vs per-role `description` (+ `isCurrent` for tense) and prompt rules against moving or merging facts; re-run traced every bullet to its own role. GPT output can still vary — the preview is the guard.
+- 08: Extract on a generated name + phone-only PDF will likely hit the <100-character "Could not extract text…" 422 — expected, there is nothing to extract.
 - 06: first behavioral RLS check passed — owner upsert on `profiles` and owner upload/overwrite in `resumes/{uid}/` work with the user's JWT. Cross-user denial was not exercised from the browser.
 - 02 Auth: `/dashboard`, `/profile`, `/find-jobs`, `/find-jobs/[id]` are `PagePlaceholder` stubs until their features land. New protected pages/actions/route handlers must call `requireUser()`.
 - Next 16 + Cache Components: run `npx next typegen` after adding routes so `PageProps<"/route">` types exist for `tsc`.

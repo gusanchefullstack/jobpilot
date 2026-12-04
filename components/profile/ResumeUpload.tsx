@@ -1,7 +1,17 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { CircleAlert, CloudUpload, FileText, LoaderCircle, Sparkles } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  CircleAlert,
+  CloudUpload,
+  Download,
+  ExternalLink,
+  FileCheck,
+  FileText,
+  LoaderCircle,
+  Sparkles,
+  X,
+} from "lucide-react";
 
 import { saveResume } from "@/actions/profile";
 import {
@@ -15,12 +25,21 @@ type Props = {
   // profiles.resume_pdf_key — set once a resume has been uploaded before
   existingResumeKey: string | null;
   onExtracted: (extracted: ExtractedProfile) => void;
+  // Why Generate is unavailable right now (unsaved changes / missing name + phone)
+  generateBlockedReason: string | null;
+};
+
+// A generated resume held only in the browser until the user keeps or discards it
+type GeneratedPreview = {
+  blob: Blob;
+  url: string;
 };
 
 type UploadStatus = "idle" | "uploading" | "uploaded";
 
 const UPLOAD_ERROR = "We couldn't upload your resume. Please try again.";
 const EXTRACT_ERROR = "We couldn't read your resume. Please try again.";
+const GENERATE_ERROR = "We couldn't generate your resume. Please try again.";
 
 // Route returns { success, data?, error? }; read the error text without trusting the shape
 function readError(body: unknown): string | null {
@@ -48,7 +67,12 @@ function formatSize(bytes: number): string {
 // Uploads straight from the browser to resumes/{user_id}/resume.pdf (the private
 // bucket's path-scoped RLS allows only the owner's folder; same key = overwrite),
 // then records url + key on the profile via the saveResume Server Action.
-export function ResumeUpload({ userId, existingResumeKey, onExtracted }: Props) {
+export function ResumeUpload({
+  userId,
+  existingResumeKey,
+  onExtracted,
+  generateBlockedReason,
+}: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [status, setStatus] = useState<UploadStatus>("idle");
@@ -56,10 +80,20 @@ export function ResumeUpload({ userId, existingResumeKey, onExtracted }: Props) 
   const [isDragging, setIsDragging] = useState(false);
 
   const [isExtracting, setIsExtracting] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [preview, setPreview] = useState<GeneratedPreview | null>(null);
 
   const isUploading = status === "uploading";
+  const isBusy = isUploading || isExtracting || isGenerating;
 
-  async function uploadResume(candidate: File) {
+  // Free the object URL whenever the preview is replaced, discarded or unmounted
+  useEffect(() => {
+    if (!preview) return;
+    return () => URL.revokeObjectURL(preview.url);
+  }, [preview]);
+
+  // Returns whether the file is now the resume on file
+  async function uploadResume(candidate: File): Promise<boolean> {
     setStatus("uploading");
     setError(null);
     try {
@@ -76,10 +110,12 @@ export function ResumeUpload({ userId, existingResumeKey, onExtracted }: Props) 
 
       setFile(candidate);
       setStatus("uploaded");
+      return true;
     } catch (uploadFailure) {
       console.error("[ResumeUpload]", uploadFailure);
       setError(UPLOAD_ERROR);
       setStatus("idle");
+      return false;
     } finally {
       if (inputRef.current) inputRef.current.value = "";
     }
@@ -113,8 +149,40 @@ export function ResumeUpload({ userId, existingResumeKey, onExtracted }: Props) 
     }
   }
 
+  // Server renders a PDF from the saved profile; nothing is stored until "Use as my resume"
+  async function generateResume() {
+    setIsGenerating(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/resume/generate", { method: "POST" });
+      if (!response.ok) {
+        const body: unknown = await response.json().catch(() => null);
+        setError(readError(body) ?? GENERATE_ERROR);
+        return;
+      }
+      const blob = await response.blob();
+      if (blob.type !== "application/pdf" || blob.size === 0) {
+        setError(GENERATE_ERROR);
+        return;
+      }
+      setPreview({ blob, url: URL.createObjectURL(blob) });
+    } catch (generateFailure) {
+      console.error("[ResumeUpload] generate failed", generateFailure);
+      setError(GENERATE_ERROR);
+    } finally {
+      setIsGenerating(false);
+    }
+  }
+
+  // Same path as a manual upload: browser → resumes/{user_id}/resume.pdf → saveResume()
+  async function keepGenerated() {
+    if (!preview) return;
+    const generated = new File([preview.blob], "resume.pdf", { type: "application/pdf" });
+    if (await uploadResume(generated)) setPreview(null);
+  }
+
   function handleFile(candidate: File | undefined) {
-    if (!candidate || isUploading || isExtracting) return;
+    if (!candidate || isBusy) return;
     const problem = validateResume(candidate);
     if (problem) {
       setError(problem);
@@ -124,7 +192,7 @@ export function ResumeUpload({ userId, existingResumeKey, onExtracted }: Props) 
   }
 
   function openPicker() {
-    if (!isUploading && !isExtracting) inputRef.current?.click();
+    if (!isBusy) inputRef.current?.click();
   }
 
   const hasResume = status === "uploaded" || existingResumeKey !== null;
@@ -209,7 +277,7 @@ export function ResumeUpload({ userId, existingResumeKey, onExtracted }: Props) 
           <button
             type="button"
             onClick={() => void extractResume()}
-            disabled={isExtracting}
+            disabled={isBusy}
             className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-accent/30 bg-accent-muted px-3 py-1.5 text-sm font-medium text-accent hover:bg-accent-light disabled:opacity-60"
           >
             {isExtracting ? (
@@ -222,16 +290,90 @@ export function ResumeUpload({ userId, existingResumeKey, onExtracted }: Props) 
         </div>
       )}
 
-      <div className="mt-6 flex flex-col gap-3 border-t border-border pt-6 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-text-secondary">Need a fresh document based on the fields below?</p>
-        {/* Wired up in Feature 08 */}
-        <button
-          type="button"
-          className="inline-flex items-center justify-center gap-2 rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground shadow-sm hover:bg-accent-dark focus-visible:ring-1 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:outline-none"
-        >
-          <FileText aria-hidden className="size-4" />
-          Generate Resume from Profile
-        </button>
+      <div className="mt-6 border-t border-border pt-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm text-text-secondary">
+              Need a fresh document based on the fields below?
+            </p>
+            {generateBlockedReason && (
+              <p id="generate-resume-hint" className="mt-1 text-xs text-text-muted">
+                {generateBlockedReason}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => void generateResume()}
+            disabled={generateBlockedReason !== null || isBusy}
+            aria-describedby={generateBlockedReason ? "generate-resume-hint" : undefined}
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground shadow-sm hover:bg-accent-dark focus-visible:ring-1 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-accent"
+          >
+            {isGenerating ? (
+              <LoaderCircle aria-hidden className="size-4 animate-spin" />
+            ) : (
+              <FileText aria-hidden className="size-4" />
+            )}
+            {isGenerating ? "Generating…" : "Generate Resume from Profile"}
+          </button>
+        </div>
+
+        {preview && (
+          <div
+            role="status"
+            className="mt-4 rounded-xl border border-accent/30 bg-accent-muted p-4"
+          >
+            <div className="flex items-start gap-3">
+              <FileCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-accent" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-text-primary">Your new resume is ready</p>
+                <p className="mt-1 text-sm text-text-secondary">
+                  Review it, then keep it as your resume or discard it.
+                  {hasResume && " Keeping it replaces the resume on file."}
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <a
+                    href={preview.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-sm font-medium text-accent hover:text-accent-dark"
+                  >
+                    <ExternalLink aria-hidden className="size-4" />
+                    Open preview
+                  </a>
+                  <a
+                    href={preview.url}
+                    download="resume.pdf"
+                    className="inline-flex items-center gap-1.5 text-sm font-medium text-accent hover:text-accent-dark"
+                  >
+                    <Download aria-hidden className="size-4" />
+                    Download
+                  </a>
+                </div>
+              </div>
+            </div>
+            <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => setPreview(null)}
+                disabled={isUploading}
+                className="inline-flex items-center justify-center gap-1.5 rounded-md border border-border bg-surface px-3 py-1.5 text-sm font-medium text-text-primary shadow-sm hover:bg-surface-secondary disabled:opacity-60"
+              >
+                <X aria-hidden className="size-4" />
+                Discard
+              </button>
+              <button
+                type="button"
+                onClick={() => void keepGenerated()}
+                disabled={isUploading}
+                className="inline-flex items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground shadow-sm hover:bg-accent-dark focus-visible:ring-1 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:outline-none disabled:opacity-60"
+              >
+                {isUploading && <LoaderCircle aria-hidden className="size-4 animate-spin" />}
+                {isUploading ? "Saving…" : hasResume ? "Replace my resume" : "Use as my resume"}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );

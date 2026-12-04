@@ -149,8 +149,10 @@ Generate a clean professional PDF resume from current profile data using GPT-4o.
   - Polished work experience bullet points
   - Clean professional language throughout
 - @react-pdf/renderer renders GPT-4o output into clean single-page PDF using renderToBuffer()
-- Buffer uploaded to InsForge Storage at resumes/{user_id}/resume.pdf with upsert: true
-- resume_pdf_url and resume_pdf_key updated in profiles table
+- ~~Buffer uploaded to InsForge Storage at resumes/{user_id}/resume.pdf with upsert: true~~
+- ~~resume_pdf_url and resume_pdf_key updated in profiles table~~
+
+**As built (agreed in /architect):** the route returns the PDF for preview and writes nothing. The user opens/downloads it, then Discards or clicks "Use as my resume", which uploads it from the browser to resumes/{user_id}/resume.pdf and records url + key via saveResume() (the Feature 06 path). Generate needs a saved name + phone and no unsaved form changes. See progress-tracker decisions (08).
 
 ---
 
