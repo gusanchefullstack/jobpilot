@@ -1,46 +1,48 @@
-# Memory — Feature 05 Profile Page UI (PR #3 open)
+# Memory — Features 05 + 06 Complete (Profile page UI + save logic)
 
 Last updated: 2026-12-04
 
 ## What was built
 
-- **05 Profile Page — Full UI** on branch `feature/05-profile-ui`, PR #3 (https://github.com/gusanchefullstack/jobpilot/pull/3) — open, not merged.
-  - `app/(app)/profile/page.tsx` — `requireUser()` inside `<Suspense>`; email from session, everything else from `lib/mock-profile.ts`.
-  - `components/profile/`: `CompletionIndicator`, `CompletionRing`, `ResumeUpload`, `ProfileForm`, `PersonalInfoSection`, `ProfessionalInfoSection`, `WorkExperienceSection`, `WorkExperienceItem`, `EducationSection`, `JobPreferencesSection`, plus primitives `FormField` (exports `inputClassName`), `SelectInput`, `FormSection`, `TagInput`, `CommaListInput`.
-  - `lib/profile-completion.ts` (`getProfileCompletion()`), `lib/profile-options.ts` (dropdown options, `parseOption()`, `MAX_WORK_EXPERIENCE`), `lib/profile-form.ts` (`toProfileFormData()`), `lib/mock-profile.ts`.
-  - `types/index.ts`: `ProfileFormData`, `ProfileFieldUpdater`.
-  - `context/ui-registry.md` and `context/progress-tracker.md` updated (05 checked, decisions recorded).
-- **Auth bug fix** (separate commit in PR #3): `lib/auth.ts` `getCurrentUser()` now calls `await io()` (from `next/cache`) after the cookie check.
+- **05 Profile Page UI** — merged via PR #3. `components/profile/*` (banner, ring, resume upload, form + 5 sections, form primitives), `lib/profile-completion.ts`, `lib/profile-options.ts`, `lib/profile-form.ts`, `ProfileFormData` / `ProfileFieldUpdater` in `types/index.ts`.
+- **Auth fix** (in PR #3): `lib/auth.ts` `getCurrentUser()` calls `await io()` after the cookie check.
+- **06 Profile Save Logic** — merged via PR #4.
+  - `actions/profile.ts`: `saveProfile(data)` (zod-validated upsert on `profiles.id`, email from session, `is_complete` from `getProfileCompletion()`) and `saveResume({ url, key })` (checks key is `{user.id}/resume.pdf`, records url + key).
+  - `lib/profile-schema.ts` (zod schema), `lib/profile-data.ts` (`getProfile()` with `.maybeSingle()`, `emptyProfileFormData()`).
+  - `ResumeUpload` uploads from the browser client on file pick; `ProfileForm` saves via `useTransition` with inline success/error; page shows an error card if the read fails. `lib/mock-profile.ts` deleted. `zod` 4.6.7 added.
+- Context docs updated each feature: `progress-tracker.md` (05 + 06 checked, next = 07), `ui-registry.md`, `library-docs.md`, `architecture.md`.
 
 ## Decisions made
 
-All recorded in `context/progress-tracker.md`. The ones Feature 06 depends on:
+All recorded in `context/progress-tracker.md`. Most load-bearing for upcoming features:
 
-- Form state is one controlled `useState<ProfileFormData>` in `ProfileForm`; Feature 06's `saveProfile()` should take that typed object (not raw `FormData`).
-- Completion banner reflects the **saved** profile (server-computed), not live edits; hidden at 100%. Required fields list lives in `lib/profile-completion.ts` — `is_complete` in 06 should use the same function (`missing.length === 0`).
-- Work-experience dates are `"YYYY-MM"`; current role → `endDate: null`; max 3 roles.
-- Empty text inputs map to `null`; fully empty education maps to `null`.
-- Cover Letter Tone was added to Job Preferences (in build plan, not in design).
+- Resume file lives at `resumes/{user_id}/resume.pdf` (private bucket); read it by `profiles.resume_pdf_key` (download / signed URL) — the stored URL isn't publicly fetchable. Feature 07 extraction must fetch it server-side by key with the user's JWT.
+- Resume upload happens in the browser (5MB files vs 1MB Server Action body limit); DB writes stay in Server Actions.
+- Profile writes are partial upserts — only columns sent are written. Feature 07 auto-fill should fill the form state (client) and let the user Save, rather than writing the DB directly (not decided yet — confirm in /architect).
+- Profile enums validated by the zod schema (not DB CHECKs), so GPT output must pass `profileFormSchema` before saving.
 
 ## Problems solved
 
-- Signed-in users saw every protected page stuck on its Suspense fallback: with `partialPrefetching` on, `cookies()` resolves during runtime prerender and the InsForge SDK's `Date.now()` errors. Fix: `await io()` before any SDK/time read after request data. Any new helper doing that needs the same.
-- Browser testing needs a real session in the Claude Chrome tab group — the user must sign in via OAuth in that specific tab (cookies are per profile).
+- `requireUser()` inside a Server Action's try/catch swallows its `redirect()` — call it before `try`.
+- With `partialPrefetching`, any time/random read after `cookies()` needs `await io()` (fixed once in the auth DAL).
+- SDK `storage.upload()` overwrites the same key (no upsert flag); `database.from()` is postgrest-js, so `.upsert(..., { onConflict })` and `.maybeSingle()` exist.
+- Chrome window resize via the extension didn't change the viewport; a same-origin 390px iframe works for mobile checks.
+- `insforge db query` prints jsonb as `[object Object]` — cast with `::text`.
 
 ## Current state
 
-- PR #3 open with 2 commits (`fix(auth)` + `feat(profile)`); lint, tsc, `next build` pass; verified in browser (banner 75%, tags, Enter doesn't submit, 3-role cap, current-role checkbox, PDF type/5MB checks).
-- Not verified: mobile layout at phone width.
-- Save Profile, Generate Resume, and resume upload are intentionally inert.
-- `memory.md` is uncommitted on the branch.
+- `main` in sync with `origin/main`, clean tree (except this file). Phase 2: 05 + 06 done.
+- Signed-in user's profile row contains **test data** ("Test User", Acme, State University, placeholder resume PDF) — user will overwrite via the form.
+- Not exercised: cross-user storage write denial and `saveResume` with a forged key.
+- Generate Resume button still inert (Feature 08); no view/download link for the stored resume.
 
 ## Next session starts with
 
-Merge PR #3 (after a quick mobile-width check), pull `main`, create `feature/06-profile-save`, then run `/architect` for **06 Profile Save Logic**: `actions/profile.ts` `saveProfile(data: ProfileFormData)` upsert on `id`, resume upload to `resumes/{user_id}/resume.pdf` (persist url + key), `is_complete` from `getProfileCompletion()`, pre-fill from the DB row, delete `lib/mock-profile.ts`.
+Create `feature/07-ai-extraction` off `main`, then run `/architect` for **07 AI Profile Extraction from Resume** (read `context/build-plan.md` §07 and `library-docs.md` → OpenAI + pdf-parse first; load the relevant skills before using those libraries).
 
 ## Open questions
 
-- Feature 06 is the first behavioral test of profiles RLS and the path-scoped `resumes` storage policies — watch for denials.
-- `architecture.md` / `library-docs.md` still describe the original PostHog plan (`lib/posthog-client.ts`, `NEXT_PUBLIC_POSTHOG_KEY`) — not aligned with what was built.
+- Feature 07: does extraction write to the DB or only pre-fill the form for the user to review and save? How to map GPT output onto `profileFormSchema` (unknown enum values → null)?
+- `architecture.md` / `library-docs.md` PostHog sections still describe the original plan (`lib/posthog-client.ts`, `NEXT_PUBLIC_POSTHOG_KEY`).
 - Before deploy: production URL in InsForge `allowed_redirect_urls`, set `NEXT_PUBLIC_APP_URL`, own Google/GitHub OAuth apps.
-- Navbar active state still deferred to Feature 14 (design shows it).
+- Navbar active state deferred to Feature 14.
