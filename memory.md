@@ -1,45 +1,62 @@
-# Memory — Feature 08 Resume PDF Generation (architected, not built)
+# Memory — Feature 08 Resume PDF Generation (built, PR #6 open)
 
 Last updated: 2026-12-04
 
 ## What was built
 
-- No code yet. Branch `feature/08-resume-pdf` created off `main` (clean).
-- `/architect` session for Feature 08 completed; blueprint below agreed term-by-term, **final plan awaiting the user's explicit confirmation** before building.
-- Features 05–07 are done and merged (PRs #3–#5); see `context/progress-tracker.md`.
+- Feature 08 is committed (`3705369`) on `feature/08-resume-pdf` and pushed. PR #6 against `main` is open, not merged.
+- New files:
+  - `app/api/resume/generate/route.ts` (POST, returns PDF bytes for preview)
+  - `agent/resume-generator.ts` (GPT-4o rewrite of the summary and bullets)
+  - `lib/resume-generation.ts` (gating, GPT input, caps, render model)
+  - `lib/generated-resume-schema.ts`
+  - `lib/resume-pdf.tsx` (render, page count, tight re-render)
+  - `lib/resume-pdf-tokens.ts`
+  - `components/resume/ResumeDocument.tsx`
+- Modified:
+  - `ProfileEditor` tracks the saved state (`saved` / `isDirty` / `generateBlockedReason`).
+  - `ProfileForm` gets an `onSaved` prop.
+  - `ResumeUpload` gets the Generate button, a preview panel and the keep path, which reuses the Feature 06 upload.
+- Added dependency `@react-pdf/renderer` ^4.9.2.
+- Context docs updated: `architecture.md`, `library-docs.md`, `build-plan.md` §08, `progress-tracker.md` and `ui-registry.md`. Status is Phase 3, next = 09.
 
-## Decisions made (Feature 08 — not yet in context docs)
+## Decisions made
 
-These override `build-plan.md` §08 and the `library-docs.md` react-pdf upload snippet (both must be amended during the build):
+- **Preview-then-replace:** the generate route writes nothing; "Use as my resume" / "Replace my resume" uploads the blob from the browser to `{uid}/resume.pdf` and calls `saveResume()`.
+- **Source:** the generated resume comes only from the SAVED profile. Generate is disabled while the form is dirty.
+- **Minimum:** name + phone; email comes from the session.
+- **GPT's job:** it writes only the summary and the per-role bullets. Each role's bullets come only from that role's description, and `summaryContext` feeds the summary only. Separate facts are never merged, and tense follows `isCurrent`.
+- **One page:** caps → pdf-parse page count → one re-render with TIGHT caps → `ResumeTooLongError`. Never `wrap={false}`, because it clips.
+- **Colours:** PDF colours are hex in `lib/resume-pdf-tokens.ts`, a documented exception to the no-hex rule.
 
-- **Preview-then-replace.** `POST /api/resume/generate` returns PDF bytes only — writes nothing to storage or DB. Resume card shows preview (blob URL: Open / Download) with **Use as my resume** + **Discard**.
-- **"Use as my resume" reuses the Feature 06 path exactly:** wrap blob in `File` (`application/pdf`) → existing browser upload to `{uid}/resume.pdf` → `saveResume({ url, key })`. No new server-side storage write. Button label warns when it replaces an existing resume. One active resume per user (project-overview: multiple versions out of scope).
-- **Source of truth = saved profile row (option A).** Generate never reads the uploaded CV. Experience/education come from the profile (typically filled via 07 Extract + Save). Empty sections omitted; nothing padded.
-- **Gating:** Generate disabled while form is dirty, hint text: "Save your profile to include your latest changes." Minimum = name + phone (email from session), checked against the **last saved snapshot** (needs `onSaved(data)` from `ProfileForm` → `ProfileEditor`). Server re-checks → 422. After Extract the form is dirty, so Save is required first — intended.
-- **GPT contract narrow:** GPT returns only `summary` + `bullets[]` per role keyed by input index; zod-validated with length bounds; `gpt-4o`, JSON mode, `max_completion_tokens`, `finish_reason === "length"` = failure. Rewrite existing descriptions only — never invent facts. Factual fields (contact, company, title, dates, education, skills) rendered verbatim from the row. Roles with empty description skipped. No material → skip GPT entirely (works without `OPENAI_API_KEY`; 503 only when GPT is needed).
-- **One page:** hard caps in code (roles, bullets/role, chars/bullet, summary, skills); render with normal wrapping, count pages via pdf-parse v2; if >1 re-render once with tighter caps (no second GPT call). **Do not use `wrap={false}`** — docs say it clips overflowing content.
-- **Hex exception:** react-pdf can't read CSS vars → single `lib/resume-pdf-tokens.ts` mirroring `ui-tokens.md`; log exception in tracker. Use only the style whitelist in `library-docs.md`.
+## Problems solved
 
-## Planned files
-
-`lib/resume-pdf-tokens.ts`, `lib/resume-generation.ts` (min-data check shared client/server, GPT input builder, caps), `lib/generated-resume-schema.ts`, `agent/resume-generator.ts`, `components/resume/ResumeDocument.tsx` (`import "server-only"`), `app/api/resume/generate/route.ts`; edits to `ProfileEditor`, `ProfileForm`, `ResumeUpload.tsx`; docs (tracker, library-docs, build-plan §08, architecture, ui-registry; `/imprint` for preview panel).
-
-## Problems solved (research)
-
-- `@react-pdf/renderer` latest 4.9.2 (peer React ^19 OK). Next 16 auto-externalizes it (listed in `node_modules/next/dist/docs/.../serverExternalPackages.md`) — no `next.config.ts` change.
-- Return PDF from route as `new Response(new Uint8Array(buffer), { headers: { "Content-Type": "application/pdf" } })` — raw Buffer can fail `BodyInit` typing.
+- First live GPT run invented facts: skills moved into bullets, separate figures merged, and the current role in past tense. Fixed by splitting the GPT input into summaryContext and roles, and with stricter prompt rules.
+- A stray "·-" appeared at line ends in skills. Fixed by joining skills with ", ".
+- InsForge CLI: `npx -y @insforge/cli db query ...`. The `npx insforge` form fails.
+  - `storage.objects` uses `uploaded_at`; it has no `updated_at` column.
+- Chrome's PDF viewer can't be screenshotted. Render pages locally with pdf-parse `getScreenshot` instead.
 
 ## Current state
 
-- On `feature/08-resume-pdf`, no changes. Plan written, not confirmed.
-- Carried over: `OPENAI_API_KEY` in `.env.local` (user-managed); signed-in profile holds fictional "Jane Doe" test data; not exercised: missing-key 503, cross-user storage denial, `saveResume` with forged key.
+- **Verified:**
+  - live Generate returns a one-page PDF;
+  - Discard leaves storage untouched;
+  - the dirty-form gating works;
+  - signed-out requests get 401;
+  - test renders fit one page, including a profile that needed the tight re-render;
+  - tsc, lint and build pass.
+- **Not verified:** the keep path ("Use as my resume"), because it overwrites the user's real CV. The server 422 path is also unexercised, because the client gating blocks it.
+- **Expected behaviour:** Extract on a name+phone-only generated PDF returns the "<100 chars" 422.
 
 ## Next session starts with
 
-Get the user's confirmation of the Feature 08 plan (re-present the decisions above if needed), then `npm i @react-pdf/renderer` and build in the planned order: tokens → generation lib + schema → agent → ResumeDocument → route → ProfileEditor/ProfileForm snapshot + `onSaved` → ResumeUpload wiring + preview panel → docs → browser verification (dirty-disable, 422, name+phone-only render without GPT, full profile fits one page, Discard leaves stored object untouched, Extract reads generated PDF after replace), lint + typecheck.
+1. If the user approves (after they keep a copy of their CV), test the keep path:
+   - the storage object's size and `uploaded_at` change;
+   - `resume_pdf_key` stays `{uid}/resume.pdf`;
+   - Extract works on the generated PDF.
+2. Get PR #6 merged, then start Feature 09 (see `context/build-plan.md`) with `/architect`.
 
 ## Open questions
 
-- Which pdf-parse v2 method exposes page count (verify during build).
-- Helvetica is Latin-1 only; confirm bold renders in first real output.
-- Carried over: `architecture.md` / `library-docs.md` PostHog sections outdated; pre-deploy checklist (InsForge `allowed_redirect_urls`, `NEXT_PUBLIC_APP_URL`, own OAuth apps, `OPENAI_API_KEY` in host env, `serverExternalPackages` on host); navbar active state deferred to Feature 14.
+- Should the keep path be tested on the live profile, or with a throwaway test account?
