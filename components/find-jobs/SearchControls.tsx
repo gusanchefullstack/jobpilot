@@ -1,24 +1,33 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { CircleAlert, LoaderCircle, Search, Sparkles } from "lucide-react";
 
 import { inputClassName } from "@/components/profile/FormField";
+import { findJobsResponseSchema } from "@/lib/find-jobs";
 
-// Feature 09 simulates the search; Feature 10 replaces simulateSearch() with
-// POST /api/agent/find and takes the banner copy from the response.
-const SIMULATED_DELAY_MS = 1200;
-const MOCK_SUCCESS_MESSAGE = "Found 8 jobs and saved 4 strong matches.";
+const GENERIC_ERROR = "We couldn't search for jobs right now. Please try again in a moment.";
 
 type Status =
   | { kind: "idle" }
   | { kind: "pending" }
   | { kind: "success"; message: string }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string; needsProfile?: boolean };
 
-async function simulateSearch(): Promise<string> {
-  await new Promise((resolve) => setTimeout(resolve, SIMULATED_DELAY_MS));
-  return MOCK_SUCCESS_MESSAGE;
+async function findJobs(jobTitle: string, location: string): Promise<Status> {
+  const response = await fetch("/api/agent/find", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jobTitle, location }),
+  });
+  const body = findJobsResponseSchema.safeParse(await response.json().catch(() => null));
+  if (!body.success) return { kind: "error", message: GENERIC_ERROR };
+  if (!body.data.success) {
+    return { kind: "error", message: body.data.error, needsProfile: response.status === 422 };
+  }
+  return { kind: "success", message: body.data.data.message };
 }
 
 const labelClassName = "mb-1.5 block text-xs font-medium tracking-wide text-text-dark uppercase";
@@ -27,6 +36,7 @@ export function SearchControls() {
   const [jobTitle, setJobTitle] = useState("");
   const [location, setLocation] = useState("");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
+  const router = useRouter();
 
   const pending = status.kind === "pending";
 
@@ -41,13 +51,13 @@ export function SearchControls() {
 
     setStatus({ kind: "pending" });
     try {
-      const message = await simulateSearch();
-      setStatus({ kind: "success", message });
-    } catch {
-      setStatus({
-        kind: "error",
-        message: "We couldn't search for jobs right now. Please try again in a moment.",
-      });
+      const next = await findJobs(jobTitle.trim(), location.trim());
+      setStatus(next);
+      // Re-render the server-rendered jobs list with the rows this search saved
+      if (next.kind === "success") router.refresh();
+    } catch (error) {
+      console.error("[find-jobs/SearchControls]", error);
+      setStatus({ kind: "error", message: GENERIC_ERROR });
     }
   }
 
@@ -132,7 +142,17 @@ export function SearchControls() {
           className="mt-4 flex items-start gap-2 rounded-md border border-error/30 bg-error/10 px-3 py-2.5 text-sm text-error"
         >
           <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-          {status.message}
+          <span>
+            {status.message}
+            {status.needsProfile && (
+              <>
+                {" "}
+                <Link href="/profile" className="font-medium underline underline-offset-2 hover:no-underline">
+                  Go to your profile
+                </Link>
+              </>
+            )}
+          </span>
         </p>
       )}
     </section>

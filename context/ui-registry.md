@@ -196,6 +196,7 @@ Last updated: 2026-12-04 (Feature 09)
 
 - Input with leading icon: wrapper `relative`, icon `pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-text-muted`, input `pl-9`.
 - Success banner = Save feedback pattern + lucide `Sparkles` (`role="status"` inside an `aria-live="polite"` region). Validation/request errors = Error banner. The error clears on the next title edit.
+- Feature 10: a 422 (no saved skills) appends an inline `Link` "Go to your profile" inside the error banner — `font-medium underline underline-offset-2 hover:no-underline` (inherits `text-error`). On success the client calls `router.refresh()` so the server-rendered list shows the new rows.
 
 ### JobFilters — `components/find-jobs/JobFilters.tsx`
 

@@ -16,13 +16,13 @@ type Props = {
 
 // Reads the session and URL data — always render inside <Suspense>.
 export async function JobsList({ searchParams }: Props) {
-  await requireUser(); // Feature 11 scopes the query to user.id
+  const user = await requireUser();
   const query = parseJobsQuery(await searchParams);
   const now = new Date();
 
   let result: JobsPage;
   try {
-    result = await getJobsPage(query, now);
+    result = await getJobsPage(user.id, query);
   } catch (error) {
     console.error("[find-jobs/JobsList]", error);
     return (

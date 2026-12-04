@@ -7,8 +7,8 @@ Update this file after every completed feature. Any AI agent reading this should
 ## Current Status
 
 **Phase:** 3 — Find Jobs Page
-**Last completed:** 09 Find Jobs Page — Full UI
-**Next:** 10 Adzuna Job Discovery
+**Last completed:** 10 Adzuna Job Discovery
+**Next:** 11 Filter + Sort + Pagination
 
 ---
 
@@ -31,7 +31,7 @@ Update this file after every completed feature. Any AI agent reading this should
 ### Phase 3 — Find Jobs Page
 
 - [x] 09 Find Jobs Page — Full UI
-- [ ] 10 Adzuna Job Discovery
+- [x] 10 Adzuna Job Discovery
 - [ ] 11 Filter + Sort + Pagination
 
 ### Phase 4 — Job Details Page
@@ -87,6 +87,13 @@ Update this file after every completed feature. Any AI agent reading this should
 - 2026-12-04 — 09 Thresholds: High/Low Match split at `MATCH_THRESHOLD` (70, new `lib/utils.ts`); bar colours follow ui-rules (80/60, `scoreTone()` in `lib/job-display.ts`) — the design's 72%-orange is ignored. SOURCE column dropped (URL import is out of scope, every job is `search`); "Jobs by Adzuna" credit kept under the table.
 - 2026-12-04 — 09 Search card: simulated in 09 — title required ("Enter a job title to search."), ~1.2s "Finding jobs…" pending, then the success banner with a mock message; the table doesn't change. Banner hidden until a search runs. Error state already built — Feature 10 replaces `simulateSearch()` with `POST /api/agent/find` and uses the response text.
 - 2026-12-04 — Docs: Adzuna section of `library-docs.md` re-verified against the API (live `us` search). Fixed the `job_type` mapping (`contract_type` is `permanent`/`contract`; full/part time is `contract_time` → `toJobType()`), `adzuna_id` + upsert on `(user_id, adzuna_id)`, snippet → `description`, `external_apply_url` left empty, `formatSalary()` (min = max for predicted salaries, currency by country), and the env var is `ADZUNA_APP_KEY` (`.env.local` renamed by the user).
+- 2026-12-04 — 10 Discovery (agreed in /architect): `POST /api/agent/find` is **one synchronous request** — `requireUser`-style 401, zod body (title 1–100, location ≤100), then a saved profile with **≥1 skill** or 422 (checked before any run row or Adzuna call). `agent/adzuna.ts` `discoverJobs()` opens an `agent_runs` row, searches, scores all results with `Promise.allSettled` (no limiter), upserts each job on `(user_id, adzuna_id)` as soon as it's scored, then closes the run (`completed` + `jobs_found`, or `failed`). Response `{ success, data: { message, jobsFound, strongMatches } }`; missing OpenAI/Adzuna keys → 503.
+- 2026-12-04 — 10 Terms: "found" = listings saved this run (≤10, = `jobs_found`, not Adzuna's `count`); "strong match" = `match_score >= MATCH_THRESHOLD`; every job is saved whatever its score. A job found again is refreshed (new score, `run_id`, `found_at`) — no duplicates.
+- 2026-12-04 — 10 Failures: a job whose scoring fails is still saved unscored (null score, empty skill arrays) + a `warning` log with `job_id`; it counts as found, not strong. All saves failing / Adzuna failing → run `failed` + `error` log + generic 500. Zero results → `completed`, `jobs_found` 0, "No jobs found … we search the US, UK, Canada and Australia." Logs: `info` at start, `success` at the end ("Searched "X" in Y — found N jobs, M strong matches.") — Feature 16 can read these.
+- 2026-12-04 — 10 Matching: GPT gets current title, level/years, skills, titles seeking, remote preference, role titles/companies (empty fields omitted) — `buildProfileContext()`. gpt-4o JSON, temp 0.3, `max_completion_tokens` **400** (deviation from 300 — truncation risk). `lib/job-match-schema.ts`: score coerced/rounded/clamped 0–100, reason required, skill lists deduped/capped at 10.
+- 2026-12-04 — 10 Location: keyword `parseLocation()` (see library-docs → Adzuna). Live-verified: "Remote" (was 0 results with `where=Remote`) → 10 jobs; "London" → gb with £ salaries.
+- 2026-12-04 — 10 Table on real data (pulled forward from 11): `getJobsPage(userId, query)` selects only the list columns (`JobListItem` in `types/index.ts`) for the user, bounded at 1000 rows, and keeps the in-memory filter/sort/page; `lib/mock-jobs.ts` deleted. `SearchControls` calls `router.refresh()` after a successful search.
+- 2026-12-04 — 10 PostHog: `posthog-node` installed; `lib/posthog-server.ts` (`NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`). Route fires `job_search_started`; the agent fires `job_found` per saved job (`matchScore` may be null); both `shutdown()` before returning.
 ---
 
 ## Notes
@@ -110,6 +117,8 @@ _Add notes here as the build progresses — workarounds, patterns, anything that
 - Next 16: `next/image` `priority` is deprecated — use `preload`.
 - 04 Schema: `npx -y @insforge/cli db query` refuses `set_config`/`SET ROLE` ("Changing SQL session configuration is not allowed"), so RLS can't be impersonation-tested from the CLI. Policies/grants were verified structurally; the first real behavioral check happens with a signed-in user in Feature 06.
 - 04 Schema: `system.update_updated_at()` is InsForge's built-in trigger function — reuse it for any new `updated_at` columns.
-- 03 PostHog: `lib/posthog-server.ts` (posthog-node, `flushAt: 1`, `flushInterval: 0`) is NOT built yet — `posthog-node` isn't installed. Create it in Feature 10, where the first server-side events (`job_search_started`, `job_found`) fire.
+- 03 PostHog: `lib/posthog-server.ts` was built in Feature 10 (see Decisions).
 - 03 PostHog: client events so far — `marketing_cta_clicked` (homepage CTAs), `oauth_sign_in_started` (login buttons), `user_logged_out`. `Navbar` and `CtaButtons` became Client Components for this.
 - 09: verified in the browser — simulated search (empty-title error, pending, banner); text filter → `?q=` with focus kept; High filter + Newest sort + back/forward; "zzz" → no-matches state → Clear filters resets URL and input; page 2 ("21 to 24 of 24", Next disabled, unscored last); bar colours by band; "No jobs yet" state (via a temporary empty mock); whole-row click → `/find-jobs/[id]`; 375px → table scrolls inside its card, no page overflow. No console errors. Navbar active state still deferred to Feature 14.
+- 10: verified in the browser against the live APIs — "Frontend Engineer" in New York (10 jobs, 7 strong), Remote (10/10), London (10/7, £ salaries), New York again (dedupe: 30 rows / 30 unique `adzuna_id` after 4 runs; repeat re-scored 7 → 5 strong — normal GPT variance); table refreshes under the banner; 4 `agent_runs` `completed` with `jobs_found` 10; 8 `agent_logs` rows; 422 banner + profile link (by temporarily forcing the check — reverted) and no run created; no console errors. Unscored path forced (temporary `max_completion_tokens: 5`, reverted): "Backend Engineer" in "Toronto, ON" (ca) → "Found 10 jobs — none are strong matches yet.", 10 null scores sorted last, 10 `warning` logs with `job_id`, run `completed`; re-running re-scored all 10 (6 strong). PostHog received exactly 4 `job_search_started` + 40 `job_found` for the first four runs. **Not exercised:** the Adzuna-down / failed-run path.
+- 10: Adzuna titles can carry leading spaces — `discoverJobs()` trims title and company before saving.

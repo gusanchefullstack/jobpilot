@@ -348,6 +348,8 @@ const { data, error } = await insforge.database
 - `salary_is_predicted` `"1"` means Adzuna estimated the salary — this is normal; compare with `String(v) === "1"`
 - Adzuna description is a snippet — GPT-4o scores from it, not a full description
 - Default country to `'us'` — support `gb`, `au`, `ca` as alternatives; the currency symbol follows the country
+- Location → `parseLocation()` in `lib/adzuna.ts` (Feature 10, keyword-based, no GPT): "remote" is removed from `where` and appended to `what` (live: `where=Remote` → 0 results, `what="… remote"` → 24); country from country names → trailing state/province code (`, ON`, `, NSW`, `, TX`) → major cities, else `us` (so "London, ON" → ca, "Birmingham, AL" → us); a bare country name ("UK") omits `where` (as `where` it only matches listings literally located "UK")
+- Outside us/gb/ca/au (e.g. "Berlin") the search runs in `us` and usually finds nothing — the zero-results message names the four countries
 - Never log or return the request URL — it contains `app_key`
 
 ---
@@ -628,7 +630,7 @@ const result = JSON.parse(response.choices[0].message.content!);
 
 **Max tokens:**
 
-- Job matching + scoring: `300`
+- Job matching + scoring: `400` (300 truncated a full reason + both skill lists — Feature 10)
 - Company research synthesis: `800`
 - Resume generation: `1000`
 - Profile extraction from resume: `800`
