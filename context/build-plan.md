@@ -40,9 +40,9 @@ InsForge authentication — Google and GitHub OAuth.
 
 - Google OAuth via InsForge
 - GitHub OAuth via InsForge
-- OAuth callback handler
-- Session management
-- Middleware protecting /dashboard, /profile, /find-jobs, /find-jobs/[id]
+- OAuth callback handler (Route Handler at /api/auth/callback)
+- Session management (SDK cookies + /api/auth/refresh)
+- proxy.ts (Next 16 replacement for middleware) protecting /dashboard, /profile, /find-jobs, /find-jobs/[id]
 - After login → redirect to /dashboard
 
 ---

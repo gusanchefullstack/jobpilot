@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { LogOut } from "lucide-react";
 
+import { signOut } from "@/actions/auth";
 import { Logo } from "@/components/layout/Logo";
 
 const NAV_LINKS = [
@@ -8,7 +10,17 @@ const NAV_LINKS = [
   { href: "/profile", label: "Profile" },
 ];
 
-export function Navbar() {
+const START_BUTTON =
+  "col-start-3 justify-self-end rounded-md bg-text-slate px-4 py-2.5 text-sm font-medium text-accent-foreground shadow-sm transition-colors hover:bg-overlay-dark";
+
+type Props = {
+  // "public" — marketing pages (homepage, login). "app" — signed-in pages.
+  variant?: "public" | "app";
+};
+
+// Static on purpose (no session read) so pages keep their prerendered shell.
+// Signed-in visitors hitting "Start for free" are sent on by /login.
+export function Navbar({ variant = "public" }: Props) {
   return (
     <header className="w-full border-b border-border bg-surface">
       <div className="mx-auto grid h-16 max-w-360 grid-cols-[1fr_auto_1fr] items-center px-6 lg:px-20">
@@ -26,12 +38,21 @@ export function Navbar() {
           ))}
         </nav>
 
-        <Link
-          href="/login"
-          className="col-start-3 justify-self-end rounded-md bg-text-slate px-4 py-2.5 text-sm font-medium text-accent-foreground shadow-sm transition-colors hover:bg-overlay-dark"
-        >
-          Start for free
-        </Link>
+        {variant === "app" ? (
+          <form action={signOut} className="col-start-3 justify-self-end">
+            <button
+              type="submit"
+              className="inline-flex items-center gap-2 rounded-md border border-border bg-surface px-4 py-2 text-sm font-medium text-text-primary shadow-sm transition-colors hover:bg-surface-secondary"
+            >
+              <LogOut aria-hidden className="size-4" />
+              Sign out
+            </button>
+          </form>
+        ) : (
+          <Link href="/login" className={START_BUTTON}>
+            Start for free
+          </Link>
+        )}
       </div>
     </header>
   );

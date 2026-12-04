@@ -22,6 +22,7 @@
 ```
 /
 ├── AGENTS.md
+├── proxy.ts                                → Next 16 proxy (replaces middleware.ts) — refreshes InsForge session, guards protected routes
 ├── context/
 │   ├── project-overview.md
 │   ├── architecture.md
@@ -36,19 +37,22 @@
 │   ├── layout.tsx                          → Root layout, PostHog provider
 │   ├── page.tsx                            → Homepage
 │   ├── (auth)/
-│   │   ├── login/
-│   │   │   └── page.tsx                   → Login page
-│   │   └── callback/
-│   │       └── page.tsx                   → OAuth callback handler
-│   ├── dashboard/
-│   │   └── page.tsx                       → Main dashboard
-│   ├── profile/
-│   │   └── page.tsx                       → Profile form + resume management
-│   ├── find-jobs/
-│   │   ├── page.tsx                       → Find Jobs page — search controls + jobs list
-│   │   └── [id]/
-│   │       └── page.tsx                   → Individual job details page
+│   │   └── login/
+│   │       └── page.tsx                   → Login page
+│   ├── (app)/                             → Signed-in route group (static shell; pages call requireUser())
+│   │   ├── layout.tsx                     → App navbar + main container
+│   │   ├── dashboard/
+│   │   │   └── page.tsx                   → Main dashboard
+│   │   ├── profile/
+│   │   │   └── page.tsx                   → Profile form + resume management
+│   │   └── find-jobs/
+│   │       ├── page.tsx                   → Find Jobs page — search controls + jobs list
+│   │       └── [id]/
+│   │           └── page.tsx               → Individual job details page
 │   └── api/
+│       ├── auth/
+│       │   ├── callback/route.ts          → OAuth callback — exchanges insforge_code, sets session cookies
+│       │   └── refresh/route.ts           → Session refresh endpoint for the browser client
 │       ├── agent/
 │       │   ├── find/route.ts              → Trigger Adzuna job discovery
 │       │   └── research/route.ts          → Trigger company research agent
@@ -62,6 +66,7 @@
 │   ├── extractor.ts                       → GPT-4o job description extraction + structuring
 │   └── types.ts                           → Agent-specific TypeScript types
 ├── actions/
+│   ├── auth.ts                            → OAuth start + sign out (createAuthActions)
 │   ├── profile.ts                         → Profile save + update
 │   └── jobs.ts                            → Job status updates
 ├── components/
@@ -96,6 +101,8 @@
 ├── lib/
 │   ├── insforge-client.ts                 → InsForge browser client instance
 │   ├── insforge-server.ts                 → InsForge server client
+│   ├── auth.ts                            → Auth DAL — getCurrentUser(), requireUser()
+│   ├── auth-constants.ts                  → OAuth providers, PKCE cookie name, login error copy
 │   ├── browserbase.ts                     → Browserbase session creation + management
 │   ├── stagehand.ts                       → Stagehand initialisation with Browserbase session
 │   ├── adzuna.ts                          → Adzuna API client
@@ -293,8 +300,13 @@ Access: authenticated users only, own files only.
 - Methods: Google OAuth, GitHub OAuth
 - Protected routes: /dashboard, /profile, /find-jobs, /find-jobs/[id]
 - Public routes: /, /login
-- Middleware in middleware.ts checks session on every protected route
+- `proxy.ts` (Next 16 — `middleware.ts` is deprecated) runs `updateSession()` on every request and redirects unauthenticated users away from protected routes
+- OAuth is server-side: a Server Action starts it (`createAuthActions().signInWithOAuth`, PKCE verifier in an httpOnly cookie); `app/api/auth/callback/route.ts` exchanges `insforge_code` and sets the session cookies
+- Session cookies: `insforge_access_token` (browser-readable, short-lived) + `insforge_refresh_token` (httpOnly) — managed only by the SDK helpers
+- `app/api/auth/refresh/route.ts` (`createRefreshAuthRouter()`) lets the browser client refresh the access token
+- Verified checks use the DAL in `lib/auth.ts`: `requireUser()` in every protected page, Server Action and Route Handler. With Cache Components on, call it inside a `<Suspense>` boundary. Never gate auth in a layout.
 - On login → redirect to /dashboard
+- OAuth providers (Google, GitHub) are enabled in the InsForge backend; every `redirectTo` URL must be in `allowedRedirectUrls`
 
 ---
 
@@ -304,36 +316,20 @@ Two separate InsForge instances — never mix them:
 
 ```typescript
 // lib/insforge-client.ts
-// Browser-side — used in client components for auth state
-import { createBrowserClient } from "@insforge/ssr";
-export const insforge = createBrowserClient(
-  process.env.NEXT_PUBLIC_INSFORGE_URL!,
-  process.env.NEXT_PUBLIC_INSFORGE_ANON_KEY!,
-);
+// Browser-side — client components, Storage uploads, realtime (read-only auth)
+import { createBrowserClient } from "@insforge/sdk/ssr";
+export const insforge = createBrowserClient();
 
 // lib/insforge-server.ts
-// Server-side — used in API routes, Server Actions, agent code
-import { createServerClient } from "@insforge/ssr";
+// Server-side — Server Components, API routes, Server Actions, agent code
 import { cookies } from "next/headers";
+import { createServerClient } from "@insforge/sdk/ssr";
 
-export const createInsforgeServer = async () => {
-  const cookieStore = await cookies();
-  return createServerClient(
-    process.env.NEXT_PUBLIC_INSFORGE_URL!,
-    process.env.NEXT_PUBLIC_INSFORGE_ANON_KEY!,
-    {
-      cookies: {
-        getAll: () => cookieStore.getAll(),
-        setAll: (cookiesToSet) => {
-          cookiesToSet.forEach(({ name, value, options }) =>
-            cookieStore.set(name, value, options),
-          );
-        },
-      },
-    },
-  );
-};
+export const createInsforgeServer = async () =>
+  createServerClient({ cookies: await cookies() });
 ```
+
+Both read `NEXT_PUBLIC_INSFORGE_URL` / `NEXT_PUBLIC_INSFORGE_ANON_KEY` automatically. Auth mutations use `createAuthActions()` from `@insforge/sdk/ssr` on the server. See `library-docs.md` → InsForge for full patterns.
 
 ---
 
