@@ -22,6 +22,8 @@
 ```
 /
 ├── AGENTS.md
+├── migrations/                             → InsForge SQL migrations (schema, RLS, storage policies) — `db migrations new/up`
+├── proxy.ts                                → Next 16 proxy (replaces middleware.ts) — refreshes InsForge session, guards protected routes
 ├── context/
 │   ├── project-overview.md
 │   ├── architecture.md
@@ -36,19 +38,22 @@
 │   ├── layout.tsx                          → Root layout, PostHog provider
 │   ├── page.tsx                            → Homepage
 │   ├── (auth)/
-│   │   ├── login/
-│   │   │   └── page.tsx                   → Login page
-│   │   └── callback/
-│   │       └── page.tsx                   → OAuth callback handler
-│   ├── dashboard/
-│   │   └── page.tsx                       → Main dashboard
-│   ├── profile/
-│   │   └── page.tsx                       → Profile form + resume management
-│   ├── find-jobs/
-│   │   ├── page.tsx                       → Find Jobs page — search controls + jobs list
-│   │   └── [id]/
-│   │       └── page.tsx                   → Individual job details page
+│   │   └── login/
+│   │       └── page.tsx                   → Login page
+│   ├── (app)/                             → Signed-in route group (static shell; pages call requireUser())
+│   │   ├── layout.tsx                     → App navbar + main container
+│   │   ├── dashboard/
+│   │   │   └── page.tsx                   → Main dashboard
+│   │   ├── profile/
+│   │   │   └── page.tsx                   → Profile form + resume management
+│   │   └── find-jobs/
+│   │       ├── page.tsx                   → Find Jobs page — search controls + jobs list
+│   │       └── [id]/
+│   │           └── page.tsx               → Individual job details page
 │   └── api/
+│       ├── auth/
+│       │   ├── callback/route.ts          → OAuth callback — exchanges insforge_code, sets session cookies
+│       │   └── refresh/route.ts           → Session refresh endpoint for the browser client
 │       ├── agent/
 │       │   ├── find/route.ts              → Trigger Adzuna job discovery
 │       │   └── research/route.ts          → Trigger company research agent
@@ -62,6 +67,7 @@
 │   ├── extractor.ts                       → GPT-4o job description extraction + structuring
 │   └── types.ts                           → Agent-specific TypeScript types
 ├── actions/
+│   ├── auth.ts                            → OAuth start + sign out (createAuthActions)
 │   ├── profile.ts                         → Profile save + update
 │   └── jobs.ts                            → Job status updates
 ├── components/
@@ -96,6 +102,8 @@
 ├── lib/
 │   ├── insforge-client.ts                 → InsForge browser client instance
 │   ├── insforge-server.ts                 → InsForge server client
+│   ├── auth.ts                            → Auth DAL — getCurrentUser(), requireUser()
+│   ├── auth-constants.ts                  → OAuth providers, PKCE cookie name, login error copy
 │   ├── browserbase.ts                     → Browserbase session creation + management
 │   ├── stagehand.ts                       → Stagehand initialisation with Browserbase session
 │   ├── adzuna.ts                          → Adzuna API client
@@ -193,11 +201,20 @@ URL saved to profiles table
 
 ## InsForge Database Schema
 
+Source of truth: `migrations/` (applied with `npx -y @insforge/cli db migrations up --all`). Row types live in `types/index.ts`. Every owner column references `auth.users(id) ON DELETE CASCADE`; RLS is owner-only via `auth.uid()`, with explicit grants (anon has none).
+
+| Table        | `authenticated` may          |
+| ------------ | ---------------------------- |
+| `profiles`   | select, insert, update       |
+| `agent_runs` | select, insert, update       |
+| `jobs`       | select, insert, update, delete |
+| `agent_logs` | select, insert (append-only) |
+
 ### `profiles`
 
 | Column              | Type        | Notes                                        |
 | ------------------- | ----------- | -------------------------------------------- |
-| id                  | uuid        | References auth.users                        |
+| id                  | uuid        | PK, references auth.users — row created lazily by the profile save upsert |
 | full_name           | text        |                                              |
 | email               | text        | Pre-filled from auth                         |
 | phone               | text        |                                              |
@@ -217,8 +234,9 @@ URL saved to profiles table
 | linkedin_url        | text        |                                              |
 | portfolio_url       | text        |                                              |
 | work_authorization  | text        | citizen / permanent_resident / visa_required |
-| resume_pdf_url      | text        | InsForge Storage URL of current resume       |
-| is_complete         | boolean     | True when all required fields filled         |
+| resume_pdf_url      | text        | InsForge Storage URL (record only — bucket is private) |
+| resume_pdf_key      | text        | Storage key in `resumes` — use for download / signed URL |
+| is_complete         | boolean     | True when all required fields filled. Completion % and missing fields are computed in `lib/`, not stored |
 | created_at          | timestamptz |                                              |
 | updated_at          | timestamptz |                                              |
 
@@ -227,7 +245,7 @@ URL saved to profiles table
 | Column             | Type        | Notes                        |
 | ------------------ | ----------- | ---------------------------- |
 | id                 | uuid        |                              |
-| user_id            | uuid        | References profiles          |
+| user_id            | uuid        | References auth.users        |
 | status             | text        | running / completed / failed |
 | job_title_searched | text        |                              |
 | location_searched  | text        |                              |
@@ -240,39 +258,42 @@ URL saved to profiles table
 | Column             | Type        | Notes                                          |
 | ------------------ | ----------- | ---------------------------------------------- |
 | id                 | uuid        |                                                |
-| run_id             | uuid        | References agent_runs — null if from URL input |
-| user_id            | uuid        | References profiles                            |
+| run_id             | uuid        | References agent_runs (same user) — null if from URL input or run deleted |
+| user_id            | uuid        | References auth.users                          |
 | source             | text        | search / url                                   |
-| source_url         | text        | Original job listing URL                       |
-| external_apply_url | text        | Direct company apply URL                       |
+| adzuna_id          | text        | Adzuna listing id — `UNIQUE (user_id, adzuna_id)` dedupes repeat searches |
+| source_url         | text        | Adzuna `redirect_url` (View Job Post / Apply Now) |
+| external_apply_url | text        | Employer page — empty until research fills it  |
 | title              | text        |                                                |
 | company            | text        |                                                |
 | location           | text        |                                                |
 | salary             | text        | If available                                   |
 | job_type           | text        | fulltime / parttime / contract                 |
+| description        | text        | Raw Adzuna description                         |
 | about_role         | text        | 2-3 sentence summary                           |
 | responsibilities   | text[]      | Bullet points                                  |
 | requirements       | text[]      | Bullet points                                  |
 | nice_to_have       | text[]      | Optional                                       |
 | benefits           | text[]      | Optional                                       |
 | about_company      | text        | Brief company description                      |
-| match_score        | integer     | 0-100 scored against main profile              |
+| match_score        | integer     | 0-100 scored against main profile (CHECK)      |
 | match_reason       | text        | GPT-4o explanation                             |
 | matched_skills     | text[]      | Skills user has that match                     |
 | missing_skills     | text[]      | Skills user lacks                              |
 | company_research   | jsonb       | Company dossier from research agent            |
 | found_at           | timestamptz |                                                |
+| updated_at         | timestamptz | Trigger-maintained                             |
 
 ### `agent_logs`
 
 | Column     | Type        | Notes                            |
 | ---------- | ----------- | -------------------------------- |
 | id         | uuid        |                                  |
-| run_id     | uuid        | References agent_runs            |
-| user_id    | uuid        | References profiles              |
+| run_id     | uuid        | References agent_runs — null for company research logs |
+| user_id    | uuid        | References auth.users            |
 | message    | text        | Human readable log entry         |
 | level      | text        | info / success / warning / error |
-| job_id     | uuid        | Optional — related job           |
+| job_id     | uuid        | Optional — related job (same user) |
 | created_at | timestamptz |                                  |
 
 ---
@@ -283,7 +304,7 @@ URL saved to profiles table
 | ------- | ---------------------------- | ------------------------- |
 | resumes | resumes/{user_id}/resume.pdf | Current active resume PDF |
 
-Access: authenticated users only, own files only.
+Bucket is private. Object keys are `{user_id}/resume.pdf` (bucket name is not part of the key). `storage.objects` policies are path-scoped: the first folder must equal the caller's `sub` (migration `resumes-storage-policies`). Save both `url` and `key`; read the file by key (download or signed URL) — the URL alone is not publicly fetchable.
 
 ---
 
@@ -293,8 +314,13 @@ Access: authenticated users only, own files only.
 - Methods: Google OAuth, GitHub OAuth
 - Protected routes: /dashboard, /profile, /find-jobs, /find-jobs/[id]
 - Public routes: /, /login
-- Middleware in middleware.ts checks session on every protected route
+- `proxy.ts` (Next 16 — `middleware.ts` is deprecated) runs `updateSession()` on every request and redirects unauthenticated users away from protected routes
+- OAuth is server-side: a Server Action starts it (`createAuthActions().signInWithOAuth`, PKCE verifier in an httpOnly cookie); `app/api/auth/callback/route.ts` exchanges `insforge_code` and sets the session cookies
+- Session cookies: `insforge_access_token` (browser-readable, short-lived) + `insforge_refresh_token` (httpOnly) — managed only by the SDK helpers
+- `app/api/auth/refresh/route.ts` (`createRefreshAuthRouter()`) lets the browser client refresh the access token
+- Verified checks use the DAL in `lib/auth.ts`: `requireUser()` in every protected page, Server Action and Route Handler. With Cache Components on, call it inside a `<Suspense>` boundary. Never gate auth in a layout.
 - On login → redirect to /dashboard
+- OAuth providers (Google, GitHub) are enabled in the InsForge backend; every `redirectTo` URL must be in `allowedRedirectUrls`
 
 ---
 
@@ -304,36 +330,20 @@ Two separate InsForge instances — never mix them:
 
 ```typescript
 // lib/insforge-client.ts
-// Browser-side — used in client components for auth state
-import { createBrowserClient } from "@insforge/ssr";
-export const insforge = createBrowserClient(
-  process.env.NEXT_PUBLIC_INSFORGE_URL!,
-  process.env.NEXT_PUBLIC_INSFORGE_ANON_KEY!,
-);
+// Browser-side — client components, Storage uploads, realtime (read-only auth)
+import { createBrowserClient } from "@insforge/sdk/ssr";
+export const insforge = createBrowserClient();
 
 // lib/insforge-server.ts
-// Server-side — used in API routes, Server Actions, agent code
-import { createServerClient } from "@insforge/ssr";
+// Server-side — Server Components, API routes, Server Actions, agent code
 import { cookies } from "next/headers";
+import { createServerClient } from "@insforge/sdk/ssr";
 
-export const createInsforgeServer = async () => {
-  const cookieStore = await cookies();
-  return createServerClient(
-    process.env.NEXT_PUBLIC_INSFORGE_URL!,
-    process.env.NEXT_PUBLIC_INSFORGE_ANON_KEY!,
-    {
-      cookies: {
-        getAll: () => cookieStore.getAll(),
-        setAll: (cookiesToSet) => {
-          cookiesToSet.forEach(({ name, value, options }) =>
-            cookieStore.set(name, value, options),
-          );
-        },
-      },
-    },
-  );
-};
+export const createInsforgeServer = async () =>
+  createServerClient({ cookies: await cookies() });
 ```
+
+Both read `NEXT_PUBLIC_INSFORGE_URL` / `NEXT_PUBLIC_INSFORGE_ANON_KEY` automatically. Auth mutations use `createAuthActions()` from `@insforge/sdk/ssr` on the server. See `library-docs.md` → InsForge for full patterns.
 
 ---
 

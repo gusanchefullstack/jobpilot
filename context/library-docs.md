@@ -28,50 +28,44 @@ Never rely on general training knowledge alone for library APIs — they change 
 
 ## InsForge
 
-**Check first:** Check AGENTS.md for an installed InsForge skill. If an InsForge MCP server is configured — use it. The skill/MCP will have the latest API patterns.
+**Check first:** Load the installed `insforge` skill (app code, especially `auth/ssr-integration.md`) and `insforge-cli` skill (backend/infra). If an InsForge MCP server is configured, use it; otherwise pull current docs with `npx -y @insforge/cli docs <feature> typescript`.
+
+Last verified against InsForge docs + `@insforge/sdk` 1.5.2 on 2026-12-02.
+
+**Package:** `@insforge/sdk` only. SSR helpers come from `@insforge/sdk/ssr`; the proxy helper from `@insforge/sdk/ssr/middleware`. There is no `@insforge/ssr` package.
+
+**Env vars (`.env.local`):**
+
+- `NEXT_PUBLIC_INSFORGE_URL` — backend URL
+- `NEXT_PUBLIC_INSFORGE_ANON_KEY` — anon key (`npx -y @insforge/cli secrets get ANON_KEY`)
+- `NEXT_PUBLIC_APP_URL` — app origin, used for OAuth `redirectTo` (`http://localhost:3000` in dev)
+
+The SSR helpers read `NEXT_PUBLIC_INSFORGE_URL` / `NEXT_PUBLIC_INSFORGE_ANON_KEY` automatically. The admin API key (`.insforge/project.json`) is never used in app code.
 
 ### Client vs Server
 
 Two separate instances — never mix them:
 
 ```typescript
-// lib/insforge-client.ts — browser context only
-import { createBrowserClient } from "@insforge/ssr";
+// lib/insforge-client.ts — browser context only ("use client" modules)
+import { createBrowserClient } from "@insforge/sdk/ssr";
 
-export const insforge = createBrowserClient(
-  process.env.NEXT_PUBLIC_INSFORGE_URL!,
-  process.env.NEXT_PUBLIC_INSFORGE_ANON_KEY!,
-);
+export const insforge = createBrowserClient();
 ```
 
 ```typescript
 // lib/insforge-server.ts — server context only
-import { createServerClient } from "@insforge/ssr";
 import { cookies } from "next/headers";
+import { createServerClient } from "@insforge/sdk/ssr";
 
-export const createInsforgeServer = async () => {
-  const cookieStore = await cookies();
-  return createServerClient(
-    process.env.NEXT_PUBLIC_INSFORGE_URL!,
-    process.env.NEXT_PUBLIC_INSFORGE_ANON_KEY!,
-    {
-      cookies: {
-        getAll: () => cookieStore.getAll(),
-        setAll: (cookiesToSet) => {
-          cookiesToSet.forEach(({ name, value, options }) =>
-            cookieStore.set(name, value, options),
-          );
-        },
-      },
-    },
-  );
-};
+export const createInsforgeServer = async () =>
+  createServerClient({ cookies: await cookies() });
 ```
 
 **Rules:**
 
-- Browser client — Client Components, browser-side auth state, realtime subscriptions
-- Server client — Server Components, API routes, Server Actions, agent functions
+- Browser client — Client Components, Storage uploads, realtime subscriptions. Its auth surface is read-only (`getCurrentUser()`, `getProfile()`); never sign in/out from the browser.
+- Server client — Server Components, Route Handlers, Server Actions, agent functions
 - Never use browser client in server context
 - Never use server client in browser context
 
@@ -79,37 +73,94 @@ export const createInsforgeServer = async () => {
 
 ### Auth
 
+Session = two cookies managed by the SDK helpers — never set or rename them by hand:
+
+| Cookie                   | httpOnly | Purpose                                       |
+| ------------------------ | -------- | --------------------------------------------- |
+| `insforge_access_token`  | no       | Short-lived JWT for server + browser SDK calls |
+| `insforge_refresh_token` | yes      | Long-lived, server-owned refresh credential   |
+
 ```typescript
-// Get current user in server context
-const insforge = await createInsforgeServer();
-const {
-  data: { user },
-  error,
-} = await insforge.auth.getUser();
-if (!user) redirect("/login");
+// Get current user in server context — always via the DAL in lib/auth.ts
+import { getCurrentUser, requireUser } from "@/lib/auth";
+
+const user = await requireUser(); // redirects to /login when signed out
+const maybeUser = await getCurrentUser(); // SessionUser | null
 ```
+
+`cacheComponents` is enabled: anything that calls these (they read `cookies()`) must render inside `<Suspense>`, or the build fails with "uncached or runtime data during prerendering". Do auth checks in pages/actions/route handlers, never in layouts.
+
+**Auth mutations** (OAuth start/exchange, sign-out) run on the server with `createAuthActions()` so cookies can be written:
+
+```typescript
+// Server Action — start OAuth (provider: "google" | "github")
+const cookieStore = await cookies();
+const auth = createAuthActions({ cookies: cookieStore });
+const { data, error } = await auth.signInWithOAuth(provider, {
+  redirectTo: new URL("/api/auth/callback", process.env.NEXT_PUBLIC_APP_URL).toString(),
+  skipBrowserRedirect: true,
+});
+// store data.codeVerifier in an httpOnly `insforge_code_verifier` cookie (maxAge 600), then redirect(data.url)
+
+// Route Handler GET /api/auth/callback — InsForge appends ?insforge_code=
+const response = NextResponse.redirect(new URL("/dashboard", request.url));
+const auth = createAuthActions({ requestCookies: request.cookies, responseCookies: response.cookies });
+await auth.exchangeOAuthCode(code, codeVerifier); // sets session cookies on `response`
+response.cookies.delete("insforge_code_verifier");
+
+// Sign out — Server Action
+await createAuthActions({ cookies: await cookies() }).signOut();
+```
+
+```typescript
+// app/api/auth/refresh/route.ts — browser client refreshes through this
+import { createRefreshAuthRouter } from "@insforge/sdk/ssr";
+export const { POST } = createRefreshAuthRouter();
+```
+
+```typescript
+// proxy.ts (Next 16 — `middleware.ts` is deprecated) — refresh cookies before render
+import { NextResponse, type NextRequest } from "next/server";
+import { updateSession } from "@insforge/sdk/ssr/middleware";
+
+export async function proxy(request: NextRequest) {
+  const response = NextResponse.next({ request });
+  await updateSession({ requestCookies: request.cookies, responseCookies: response.cookies });
+  return response;
+}
+```
+
+**Rules:**
+
+- OAuth callback is a Route Handler (`app/api/auth/callback/route.ts`), not a page — it must write response cookies
+- Never call auth mutations from Client Components
+- Server Actions return only safe data (user id/email), never token-bearing responses
+- Only redirect to internal paths after auth
+- Every `redirectTo` URL must be in the backend's `allowedRedirectUrls` (`npx -y @insforge/cli config ...`)
 
 ---
 
 ### DB Queries
 
+All table access goes through `insforge.database`:
+
 ```typescript
 // Read
-const { data, error } = await insforge
+const { data, error } = await insforge.database
   .from("jobs")
   .select("*")
   .eq("user_id", user.id)
   .order("found_at", { ascending: false });
 
-// Insert
-const { data, error } = await insforge
+// Insert — always pass an array
+const { data, error } = await insforge.database
   .from("jobs")
-  .insert({ user_id: user.id, title, company, match_score })
+  .insert([{ user_id: user.id, title, company, match_score }])
   .select()
   .single();
 
 // Update
-const { error } = await insforge
+const { error } = await insforge.database
   .from("jobs")
   .update({ company_research: dossier })
   .eq("id", jobId)
@@ -119,6 +170,7 @@ const { error } = await insforge
 **Rules:**
 
 - Always scope queries to `user_id` — never query without user filter
+- Reference users with `auth.users(id)`; RLS policies use `auth.uid()`
 - Always handle the `error` return — never assume success
 - Use `.single()` when expecting exactly one row
 
@@ -130,27 +182,21 @@ const { error } = await insforge
 // Upload file
 const { data, error } = await insforge.storage
   .from("resumes")
-  .upload(`${userId}/resume.pdf`, fileBuffer, {
-    contentType: "application/pdf",
-    upsert: true, // overwrites existing file
-  });
+  .upload(`${userId}/resume.pdf`, file);
 
-// Get public URL
-const { data } = insforge.storage
-  .from("resumes")
-  .getPublicUrl(`${userId}/resume.pdf`);
-
-const url = data.publicUrl;
+// Save BOTH url and key — url for display, key for download/delete
+// data.url, data.key
 ```
 
 **Storage paths:**
 
-- Base resume: `resumes/{user_id}/resume.pdf`
+- Base resume: bucket `resumes`, key `{user_id}/resume.pdf`
+- The bucket is private — store `key` in `profiles.resume_pdf_key` and read the file by key (download / signed URL); the returned `url` is not publicly fetchable
 
 **Rules:**
 
-- Always use `upsert: true` for base resume uploads — overwrites existing file
-- Always save the public URL back to the DB after upload
+- Base resume uploads must overwrite the existing file — confirm the SDK's overwrite/upsert behaviour from the `insforge` skill (`storage/sdk-integration.md`) before Feature 06
+- Always save both `url` and `key` back to the DB after upload
 - Never write files to disk — always upload buffer directly to storage
 
 ---
