@@ -139,3 +139,9 @@ After building any component — update this file with the component name, file 
 ### Page load error card — `app/(app)/profile/page.tsx`
 
 - Card classes + `flex items-start gap-3`, `role="alert"`, `CircleAlert size-5 text-error`, title `text-base font-semibold`, body `text-sm text-text-secondary`. Used instead of an empty form when a read fails.
+
+### ProfileEditor + extraction — `components/profile/ProfileEditor.tsx`
+
+- Client wrapper owning `ProfileFormData` state; renders `ResumeUpload` → extraction notice → `ProfileForm` (keyed by `formVersion`). The banner stays a Server Component above it.
+- Extract button (in the resume file row, which is `flex flex-wrap gap-x-3 gap-y-2`): `inline-flex items-center gap-1.5 rounded-md border border-accent/30 bg-accent-muted px-3 py-1.5 text-sm font-medium text-accent hover:bg-accent-light disabled:opacity-60` + lucide `Sparkles size-4`; pending → `LoaderCircle animate-spin` + "Extracting…". Errors reuse the Error banner in the Resume card.
+- Notice: `role="status"` `rounded-2xl border border-accent/30 bg-surface p-4 shadow-sm`, `Sparkles text-accent` + text-sm copy; Undo = small secondary button (`px-3 py-1.5` + `Undo2 size-4`); dismiss = `X` icon button `text-text-muted`.

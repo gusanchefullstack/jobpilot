@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
     agentFeedback: true,
   },
   cacheComponents: true,
+  // pdf-parse (Feature 07) ships pdfjs workers + a native canvas binding — keep them out of the bundle
+  serverExternalPackages: ["pdf-parse", "@napi-rs/canvas"],
   partialPrefetching: true,
   turbopack: {
     rules: {
