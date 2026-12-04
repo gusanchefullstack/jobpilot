@@ -94,10 +94,13 @@
 │   │   ├── ResumePreview.tsx
 │   │   └── CompletionIndicator.tsx
 │   ├── find-jobs/
-│   │   ├── SearchControls.tsx
-│   │   ├── JobsTable.tsx
-│   │   ├── JobFilters.tsx
-│   │   └── JobsPagination.tsx
+│   │   ├── SearchControls.tsx             → title/location form (client; simulated search until 10)
+│   │   ├── JobsList.tsx                   → server: requireUser + searchParams → filters, table, pagination, Adzuna credit
+│   │   ├── JobFilters.tsx                 → client: debounced text filter + match/sort selects → URL
+│   │   ├── JobsTable.tsx                  → rows link to /find-jobs/[id]
+│   │   ├── MatchScoreBar.tsx              → 4px bar + % (colour by score band)
+│   │   ├── JobsPagination.tsx             → "Showing x to y of n" + page links
+│   │   └── JobsEmptyState.tsx             → "no-jobs" / "no-matches"
 │   └── job-details/
 │       ├── JobInfo.tsx
 │       ├── MatchScore.tsx
@@ -120,12 +123,16 @@
 │   ├── generated-resume-schema.ts         → zod schema for GPT resume text
 │   ├── resume-pdf.tsx                     → renderToBuffer + one-page check (server-only)
 │   ├── resume-pdf-tokens.ts               → PDF colours/sizes (documented hex exception)
+│   ├── jobs-query.ts                      → Find Jobs URL state: parse/build ?q&match&sort&page, pagination items (client-safe)
+│   ├── jobs-data.ts                       → getJobsPage(query, now) — filter/sort/page (mock in 09, DB in 11; server-only)
+│   ├── job-display.ts                     → scoreTone(), formatFoundAt() relative dates (client-safe)
+│   ├── mock-jobs.ts                       → Feature 09 mock rows (DELETE in 11)
+│   ├── utils.ts                           → MATCH_THRESHOLD (70) + shared helpers
 │   ├── browserbase.ts                     → Browserbase session creation + management
 │   ├── stagehand.ts                       → Stagehand initialisation with Browserbase session
 │   ├── adzuna.ts                          → Adzuna API client
 │   ├── posthog-client.ts                  → PostHog browser client
-│   ├── posthog-server.ts                  → PostHog server client
-│   └── utils.ts                           → Shared utility functions
+│   └── posthog-server.ts                  → PostHog server client
 └── types/
     └── index.ts                           → Global TypeScript types
 ```

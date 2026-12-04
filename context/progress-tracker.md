@@ -7,8 +7,8 @@ Update this file after every completed feature. Any AI agent reading this should
 ## Current Status
 
 **Phase:** 3 — Find Jobs Page
-**Last completed:** 08 Resume PDF Generation from Profile
-**Next:** 09 Find Jobs Page — Full UI
+**Last completed:** 09 Find Jobs Page — Full UI
+**Next:** 10 Adzuna Job Discovery
 
 ---
 
@@ -30,7 +30,7 @@ Update this file after every completed feature. Any AI agent reading this should
 
 ### Phase 3 — Find Jobs Page
 
-- [ ] 09 Find Jobs Page — Full UI
+- [x] 09 Find Jobs Page — Full UI
 - [ ] 10 Adzuna Job Discovery
 - [ ] 11 Filter + Sort + Pagination
 
@@ -82,6 +82,11 @@ Update this file after every completed feature. Any AI agent reading this should
 - 2026-12-04 — 08 GPT: `agent/resume-generator.ts` returns only `summary` + `bullets[]` per role, keyed by input index (`lib/generated-resume-schema.ts`, strict structure); gpt-4o JSON mode, temp 0.4, `max_completion_tokens` 900, truncation = failure. It rewrites existing role descriptions only; facts (contact, company, title, dates, education, skills) are rendered verbatim from the row. Roles with no description aren't sent and get no bullets; bullets for indexes not sent are dropped. No material (e.g. name + phone only) → no GPT call, so that path works without `OPENAI_API_KEY`.
 - 2026-12-04 — 08 One page: `lib/resume-pdf.tsx` renders with normal wrapping (not `wrap={false}`, which clips), counts pages with pdf-parse v2 `getInfo().total`, and re-renders once with `TIGHT_RESUME_CAPS` if >1 page (no second GPT call); still >1 → 500. Worst case (3 roles × 4 bullets × 180 chars, 480-char summary, 24 skills) fits with the default caps.
 - 2026-12-04 — 08 PDF styling — **documented exception to the no-hex rule:** react-pdf can't read CSS variables, so `lib/resume-pdf-tokens.ts` holds literal colours mirroring `ui-tokens.md` (one file only). Built-in Helvetica (WinAnsi: `•`, `–`, `·` render fine; non-Latin text would not). Hyphenation disabled (`Font.registerHyphenationCallback`); skills are comma-separated because react-pdf breaks lines after `·` with a stray hyphen. `components/resume/ResumeDocument.tsx` and `lib/resume-pdf.tsx` import `server-only` (resolved by Next; no package needed).
+- 2026-12-04 — 09 Find Jobs UI: list state lives in the URL (`?q=&match=all|high|low&sort=score|newest|oldest&page=N`, defaults omitted) — `lib/jobs-query.ts` parses (bad values → defaults) and builds hrefs. `JobsList` (server) reads `requireUser()` + `searchParams` inside `<Suspense>` and passes the parsed query to the client `JobFilters` as props, so no `useSearchParams`. Selects push, debounced text replaces, every change resets to page 1.
+- 2026-12-04 — 09 Data seam: `getJobsPage(query, now)` in `lib/jobs-data.ts` (server-only) filters/sorts/pages `lib/mock-jobs.ts` (24 rows, `found_at` = now − offset). Feature 11 keeps the signature and swaps the body for an InsForge query scoped to the user, then deletes `mock-jobs.ts`. Page size 20 (`JOBS_PAGE_SIZE`); page beyond the last clamps to the last. Score sort puts unscored (`match_score` null) last.
+- 2026-12-04 — 09 Thresholds: High/Low Match split at `MATCH_THRESHOLD` (70, new `lib/utils.ts`); bar colours follow ui-rules (80/60, `scoreTone()` in `lib/job-display.ts`) — the design's 72%-orange is ignored. SOURCE column dropped (URL import is out of scope, every job is `search`); "Jobs by Adzuna" credit kept under the table.
+- 2026-12-04 — 09 Search card: simulated in 09 — title required ("Enter a job title to search."), ~1.2s "Finding jobs…" pending, then the success banner with a mock message; the table doesn't change. Banner hidden until a search runs. Error state already built — Feature 10 replaces `simulateSearch()` with `POST /api/agent/find` and uses the response text.
+- 2026-12-04 — Docs: Adzuna section of `library-docs.md` re-verified against the API (live `us` search). Fixed the `job_type` mapping (`contract_type` is `permanent`/`contract`; full/part time is `contract_time` → `toJobType()`), `adzuna_id` + upsert on `(user_id, adzuna_id)`, snippet → `description`, `external_apply_url` left empty, `formatSalary()` (min = max for predicted salaries, currency by country), and the env var is `ADZUNA_APP_KEY` (`.env.local` renamed by the user).
 ---
 
 ## Notes
@@ -107,3 +112,4 @@ _Add notes here as the build progresses — workarounds, patterns, anything that
 - 04 Schema: `system.update_updated_at()` is InsForge's built-in trigger function — reuse it for any new `updated_at` columns.
 - 03 PostHog: `lib/posthog-server.ts` (posthog-node, `flushAt: 1`, `flushInterval: 0`) is NOT built yet — `posthog-node` isn't installed. Create it in Feature 10, where the first server-side events (`job_search_started`, `job_found`) fire.
 - 03 PostHog: client events so far — `marketing_cta_clicked` (homepage CTAs), `oauth_sign_in_started` (login buttons), `user_logged_out`. `Navbar` and `CtaButtons` became Client Components for this.
+- 09: verified in the browser — simulated search (empty-title error, pending, banner); text filter → `?q=` with focus kept; High filter + Newest sort + back/forward; "zzz" → no-matches state → Clear filters resets URL and input; page 2 ("21 to 24 of 24", Next disabled, unscored last); bar colours by band; "No jobs yet" state (via a temporary empty mock); whole-row click → `/find-jobs/[id]`; 375px → table scrolls inside its card, no page overflow. No console errors. Navbar active state still deferred to Feature 14.
