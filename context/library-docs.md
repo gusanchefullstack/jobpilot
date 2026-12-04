@@ -703,8 +703,12 @@ Only use these — others are silently ignored:
 - Server-side only — never import in client components
 - Always use `renderToBuffer` — not `renderToStream` or `PDFDownloadLink`
 - PDF generation only in `app/api/resume/` routes
-- Generated buffer uploaded directly to InsForge Storage — never written to disk
-- Always save public URL to DB after upload
+- Generated buffer is never written to disk
+- **Project flow (Feature 08):** the route returns the PDF bytes for preview and does NOT upload. Keeping it goes through the browser upload + `saveResume()` path (the snippet's server-side `upload(..., { upsert: true })` is not used; the SDK has no upsert flag — same key overwrites)
+- Keep to one page by checking the page count (pdf-parse v2 `getInfo().total`) and re-rendering with tighter caps — never `wrap={false}` on the Page (it clips overflow)
+- Next 16 already lists `@react-pdf/renderer` in its built-in `serverExternalPackages` — no config needed
+- Colours must be literals (no CSS variables in a PDF) — only in `lib/resume-pdf-tokens.ts`
+- Bold: `fontWeight: "bold"` with the built-in Helvetica works. Disable hyphenation with `Font.registerHyphenationCallback((word) => [word])`
 
 ---
 

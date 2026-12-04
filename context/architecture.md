@@ -58,7 +58,7 @@
 │       │   ├── find/route.ts              → Trigger Adzuna job discovery
 │       │   └── research/route.ts          → Trigger company research agent
 │       ├── resume/
-│       │   ├── generate/route.ts          → Generate base resume PDF from profile
+│       │   ├── generate/route.ts          → Saved profile → one-page resume PDF bytes for preview (no writes)
 │       │   └── extract/route.ts           → Extract profile data from uploaded resume PDF
 ├── agent/
 │   ├── adzuna.ts                          → Adzuna API job discovery + GPT-4o scoring
@@ -66,6 +66,7 @@
 │   ├── matcher.ts                         → GPT-4o job matching logic
 │   ├── extractor.ts                       → GPT-4o job description extraction + structuring
 │   ├── resume-extractor.ts                → Resume PDF text (pdf-parse) → GPT-4o profile fields (Feature 07)
+│   ├── resume-generator.ts                → GPT-4o summary + bullets from profile text only (Feature 08)
 │   └── types.ts                           → Agent-specific TypeScript types
 ├── actions/
 │   ├── auth.ts                            → OAuth start + sign out (createAuthActions)
@@ -84,7 +85,10 @@
 │   │   ├── StatsBar.tsx
 │   │   ├── RecentActivity.tsx
 │   │   └── AnalyticsCharts.tsx
+│   ├── resume/
+│   │   └── ResumeDocument.tsx             → react-pdf resume layout (server-only)
 │   ├── profile/
+│   │   ├── ProfileEditor.tsx              → form state, saved snapshot, extract/generate wiring
 │   │   ├── ProfileForm.tsx
 │   │   ├── ResumeUpload.tsx
 │   │   ├── ResumePreview.tsx
@@ -112,6 +116,10 @@
 │   ├── profile-form.ts                    → Profile row → ProfileFormData
 │   ├── extracted-profile-schema.ts        → lenient zod schema for GPT extraction output (per-field .catch)
 │   ├── merge-extracted-profile.ts         → merge extraction into form state (resume wins where found)
+│   ├── resume-generation.ts               → canGenerateResume(), GPT input, caps, render model (client-safe)
+│   ├── generated-resume-schema.ts         → zod schema for GPT resume text
+│   ├── resume-pdf.tsx                     → renderToBuffer + one-page check (server-only)
+│   ├── resume-pdf-tokens.ts               → PDF colours/sizes (documented hex exception)
 │   ├── browserbase.ts                     → Browserbase session creation + management
 │   ├── stagehand.ts                       → Stagehand initialisation with Browserbase session
 │   ├── adzuna.ts                          → Adzuna API client
@@ -192,17 +200,11 @@ Page data revalidated
 ### Resume Operations (API Routes)
 
 ```
-User uploads resume or clicks Generate
-        ↓
-API route in app/api/resume/
-        ↓
-GPT-4o processes content
-        ↓
-@react-pdf/renderer renders PDF buffer
-        ↓
-New PDF uploaded to InsForge Storage
-        ↓
-URL saved to profiles table
+Upload:   browser → Storage resumes/{uid}/resume.pdf → saveResume() records url + key
+Extract:  POST /api/resume/extract → pdf-parse + GPT-4o → fields returned to the form (user saves)
+Generate: POST /api/resume/generate → saved profile → GPT-4o summary/bullets → @react-pdf/renderer
+          → PDF bytes returned for preview (no writes)
+          → "Use as my resume" → same browser upload + saveResume() as Upload
 ```
 
 ---

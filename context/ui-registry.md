@@ -145,3 +145,27 @@ After building any component — update this file with the component name, file 
 - Client wrapper owning `ProfileFormData` state; renders `ResumeUpload` → extraction notice → `ProfileForm` (keyed by `formVersion`). The banner stays a Server Component above it.
 - Extract button (in the resume file row, which is `flex flex-wrap gap-x-3 gap-y-2`): `inline-flex items-center gap-1.5 rounded-md border border-accent/30 bg-accent-muted px-3 py-1.5 text-sm font-medium text-accent hover:bg-accent-light disabled:opacity-60` + lucide `Sparkles size-4`; pending → `LoaderCircle animate-spin` + "Extracting…". Errors reuse the Error banner in the Resume card.
 - Notice: `role="status"` `rounded-2xl border border-accent/30 bg-surface p-4 shadow-sm`, `Sparkles text-accent` + text-sm copy; Undo = small secondary button (`px-3 py-1.5` + `Undo2 size-4`); dismiss = `X` icon button `text-text-muted`.
+
+### Generate resume + preview panel — `components/profile/ResumeUpload.tsx`
+
+File: components/profile/ResumeUpload.tsx
+Last updated: 2026-12-04 (Feature 08)
+
+| Property         | Class |
+| ---------------- | ----- |
+| Background       | panel `bg-accent-muted` (inside the Resume card, separated by `border-t border-border pt-6`) |
+| Border           | panel `border border-accent/30` |
+| Border radius    | panel `rounded-xl` (nested in the `rounded-2xl` card — 2 levels max) |
+| Text — primary   | title `text-sm font-semibold text-text-primary` |
+| Text — secondary | body `text-sm text-text-secondary`; disabled-reason hint `text-xs text-text-muted` |
+| Spacing          | panel `p-4 mt-4`; icon row `gap-3`; links `gap-x-4 gap-y-2`; actions `mt-4 gap-2` |
+| Hover state      | text links `text-accent hover:text-accent-dark`; buttons as In-app primary / secondary |
+| Shadow           | none on the panel (buttons keep `shadow-sm`) |
+| Accent usage     | `FileCheck size-5 text-accent` status icon; link icons `ExternalLink` / `Download size-4` |
+
+**Pattern notes:**
+
+- Generate = In-app primary button + `disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-accent`; pending swaps `FileText` for `LoaderCircle animate-spin` + "Generating…".
+- A disabled action explains itself: the reason sits under the prompt text as `text-xs text-text-muted` with an `id`, linked by `aria-describedby` on the button. Reuse for any gated action.
+- "Result waiting for a decision" panel (`role="status"`): accent-tinted box → title + body → text links (view/download) → actions right-aligned on `sm+` (`sm:flex-row sm:justify-end`), stacked `flex-col-reverse` on mobile so the primary action is on top. Small buttons `px-3 py-1.5`: Discard = secondary + `X size-4`; keep = primary, label states the consequence ("Replace my resume" when one exists).
+- Errors reuse the Error banner in the Resume card.
