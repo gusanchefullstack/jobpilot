@@ -172,7 +172,8 @@ const { error } = await insforge.database
 - Always scope queries to `user_id` — never query without user filter
 - Reference users with `auth.users(id)`; RLS policies use `auth.uid()`
 - Always handle the `error` return — never assume success
-- Use `.single()` when expecting exactly one row
+- Use `.single()` when expecting exactly one row; `.maybeSingle()` when the row may not exist yet (e.g. `profiles` before first save)
+- Upsert: `.upsert([row], { onConflict: "id" })` (postgrest-js) — only the columns in `row` are written on conflict
 
 ---
 
@@ -195,7 +196,8 @@ const { data, error } = await insforge.storage
 
 **Rules:**
 
-- Base resume uploads must overwrite the existing file — confirm the SDK's overwrite/upsert behaviour from the `insforge` skill (`storage/sdk-integration.md`) before Feature 06
+- Base resume uploads overwrite by re-uploading to the same key — SDK 1.5.2 `upload()` has PUT semantics and no `upsert` option (verified in Feature 06: one object remains after a replace)
+- The base resume is uploaded from the browser client (Client Component), not a Server Action — Server Action bodies are capped at 1MB by default and resumes can be 5MB. The DB write of `resume_pdf_url/key` still goes through a Server Action that checks the key is `{user.id}/resume.pdf`
 - Always save both `url` and `key` back to the DB after upload
 - Never write files to disk — always upload buffer directly to storage
 

@@ -7,8 +7,8 @@ Update this file after every completed feature. Any AI agent reading this should
 ## Current Status
 
 **Phase:** 2 — Profile Page
-**Last completed:** 05 Profile Page — Full UI
-**Next:** 06 Profile Save Logic
+**Last completed:** 06 Profile Save Logic
+**Next:** 07 AI Profile Extraction from Resume
 
 ---
 
@@ -24,7 +24,7 @@ Update this file after every completed feature. Any AI agent reading this should
 ### Phase 2 — Profile Page
 
 - [x] 05 Profile Page — Full UI
-- [ ] 06 Profile Save Logic
+- [x] 06 Profile Save Logic
 - [ ] 07 AI Profile Extraction from Resume
 - [ ] 08 Resume PDF Generation from Profile
 
@@ -69,6 +69,10 @@ Update this file after every completed feature. Any AI agent reading this should
 - 2026-12-04 — 05 Profile UI: work-experience dates are `<input type="month">` → `"YYYY-MM"`; "Currently working here" sets `endDate: null`. Max 3 roles (`MAX_WORK_EXPERIENCE`). Skills/Industries are tag inputs; Job Titles Seeking / Preferred Locations are comma-separated text → `string[]`. Empty text fields map to `null`; empty education maps to `null`.
 - 2026-12-04 — 05 Profile UI: email comes from the session (`requireUser()`), read-only; everything else from `lib/mock-profile.ts` (delete in 06). Dropdowns are styled native `<select>` (`SelectInput`, `parseOption()` narrows without `as`). Degree options are app-side (`DEGREE_OPTIONS`), column stays free text. Cover Letter Tone added to Job Preferences (in build plan, missing from design).
 
+- 2026-12-04 — 06 Save: `actions/profile.ts` — `saveProfile(data: ProfileFormData)` validates with zod (`lib/profile-schema.ts`, added `zod` from the approved list), takes email from the session, sets `is_complete` from `getProfileCompletion()`, and `.upsert([...], { onConflict: "id" })` with the user's JWT. PostgREST upsert writes only the columns sent, so form saves never touch resume columns and vice versa (verified).
+- 2026-12-04 — 06 Resume: uploaded **from the browser** (`lib/insforge-client.ts`) to `resumes/{user_id}/resume.pdf` as soon as a valid file is picked — keeps the 5MB file off the 1MB Server Action body limit. SDK `upload()` has PUT semantics (same key overwrites; no upsert flag). Then `saveResume({ url, key })` checks `key === \`${user.id}/resume.pdf\`` and upserts `resume_pdf_url/key`. Independent of Save Profile.
+- 2026-12-04 — 06 Read: `lib/profile-data.ts` `getProfile()` uses `.maybeSingle()` (no row → blank form via `emptyProfileFormData(email)`); a real read error renders an error card instead of a blank form so users can't save over their data. `requireUser()` is called outside the actions' try/catch so its `redirect()` isn't swallowed.
+
 ---
 
 ## Notes
@@ -79,7 +83,8 @@ _Add notes here as the build progresses — workarounds, patterns, anything that
 - 02 Auth: backend `allowed_redirect_urls` = `http://localhost:3000`, `http://localhost:3000/api/auth/callback` (managed in `insforge.toml` → `npx -y @insforge/cli config apply`). Add the production URL before deploying, and set `NEXT_PUBLIC_APP_URL` per environment.
 - 02 Auth: OAuth currently uses InsForge's shared dev OAuth apps (consent screen says "InsForge Platform"). Configure our own Google/GitHub OAuth apps in the InsForge dashboard before launch.
 - 05 Profile UI (bug fix in `lib/auth.ts`): with `partialPrefetching` on, `cookies()` can resolve during a runtime prerender, and the InsForge SDK's `Date.now()` (token expiry) then raised "unstable value `Date.now()` while prerendering" on every protected page once a user was signed in. Fixed with `await io()` (from `next/cache`) after the cookie check in `getCurrentUser()`. Any new helper that reads time/randomness after request data needs the same.
-- 05 Profile UI: Save Profile and Generate Resume from Profile are inert; the resume dropzone validates PDF + 5MB locally but uploads nothing. Navbar active state still deferred to Feature 14.
+- 05/06 Profile: Generate Resume from Profile is still inert (Feature 08); no view/download link for the stored resume yet (private bucket → needs `createSignedUrl`). Navbar active state still deferred to Feature 14.
+- 06: first behavioral RLS check passed — owner upsert on `profiles` and owner upload/overwrite in `resumes/{uid}/` work with the user's JWT. Cross-user denial was not exercised from the browser.
 - 02 Auth: `/dashboard`, `/profile`, `/find-jobs`, `/find-jobs/[id]` are `PagePlaceholder` stubs until their features land. New protected pages/actions/route handlers must call `requireUser()`.
 - Next 16 + Cache Components: run `npx next typegen` after adding routes so `PageProps<"/route">` types exist for `tsc`.
 - 01 Homepage: Footer "Privacy Policy" and "Terms & Condition" point to `#` — no pages exist and they are out of scope.
