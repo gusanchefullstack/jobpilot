@@ -95,3 +95,37 @@ After building any component — update this file with the component name, file 
 ### PagePlaceholder — `components/layout/PagePlaceholder.tsx`
 
 - Temporary protected-page stub: card `rounded-xl border border-border bg-surface p-6 shadow-sm`, title `text-base font-semibold text-text-primary`, `requireUser()` inside `<Suspense>`. Replace per page when its feature is built.
+
+### Profile page — `app/(app)/profile/page.tsx`
+
+- Column `mx-auto flex w-full max-w-3xl flex-col gap-6`; `requireUser()` + data inside `<Suspense>` (skeleton card "Loading your profile…").
+- App card (profile): `rounded-2xl border border-border bg-surface p-6 shadow-sm md:p-8`. Card title `text-base font-semibold text-text-primary` (form card `text-xl`), subtitle `mt-1 text-sm text-text-secondary`.
+
+### Form primitives — `components/profile/FormField.tsx`, `SelectInput.tsx`, `FormSection.tsx`
+
+- `inputClassName` (export of FormField): `w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none disabled:cursor-not-allowed disabled:bg-surface-secondary disabled:text-text-secondary` — use for every text/number/month input and textarea.
+- Field label: `mb-1.5 block text-xs font-medium tracking-wide text-text-dark uppercase`.
+- `SelectInput<T>`: native select + `appearance-none pr-9`, lucide `ChevronDown` `absolute right-3 size-4 text-text-secondary`; empty option "Select…" ↔ `null`.
+- `FormSection`: `fieldset border-t border-border pt-8`, legend `text-base font-semibold text-text-primary`, optional right-side action. Field grids `grid gap-5 md:grid-cols-2`, full-width fields `md:col-span-2`.
+
+### TagInput — `components/profile/TagInput.tsx`
+
+- Input + Add button `shrink-0 rounded-md bg-surface-tertiary px-4 py-2 text-sm font-medium text-text-primary hover:bg-border`; Enter adds (no form submit), case-insensitive dedupe.
+- Chip: `inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-secondary px-2.5 py-1 text-sm font-medium text-text-primary` + lucide `X` `size-3.5 text-text-muted`.
+- `CommaListInput` — plain input stored as `string[]` (split on commas, keeps its own text).
+
+### CompletionIndicator + CompletionRing — `components/profile/`
+
+- Banner card uses `border-error/30` on `bg-surface` (never a coloured card surface); title `text-lg font-semibold` + `CircleAlert size-5 text-error`.
+- Missing-field tag: `rounded-sm bg-error/10 px-2 py-0.5 text-xs font-medium tracking-wide text-error uppercase`.
+- Ring: SVG `size-28`, r=42, stroke 8, track `stroke-error/15`, progress `stroke-error` round cap, rotated `-rotate-90`; centred `text-2xl font-semibold`.
+
+### ResumeUpload — `components/profile/ResumeUpload.tsx`
+
+- Dropzone `rounded-xl border border-dashed px-6 py-10 text-center`, idle `border-border-muted`, dragging `border-accent bg-accent-muted`; icon bubble `size-12 rounded-full border border-border shadow-sm` + `CloudUpload text-accent`.
+- Selected-file row `rounded-md border border-border bg-surface-secondary px-3 py-2.5` + `FileText text-accent`. Errors use the Error banner pattern.
+- In-app primary button: `rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground shadow-sm hover:bg-accent-dark` (+ icon `size-4 gap-2`). Secondary: `rounded-md border border-border bg-surface px-4 py-2 text-sm font-medium text-text-primary shadow-sm hover:bg-surface-secondary`.
+
+### Work experience — `WorkExperienceSection.tsx` / `WorkExperienceItem.tsx`
+
+- Role card `rounded-xl border border-border bg-surface-secondary p-5` (nested inside the 16px card — 2 radius levels max). "Add role" text button `text-sm font-medium text-accent hover:text-accent-dark` + `Plus size-4`. Remove `Trash2 size-4 text-text-muted hover:text-error`. Empty state dashed box `text-sm text-text-muted`.

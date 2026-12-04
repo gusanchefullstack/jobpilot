@@ -7,8 +7,8 @@ Update this file after every completed feature. Any AI agent reading this should
 ## Current Status
 
 **Phase:** 2 — Profile Page
-**Last completed:** 04 Database Schema
-**Next:** 05 Profile Page — Full UI
+**Last completed:** 05 Profile Page — Full UI
+**Next:** 06 Profile Save Logic
 
 ---
 
@@ -23,7 +23,7 @@ Update this file after every completed feature. Any AI agent reading this should
 
 ### Phase 2 — Profile Page
 
-- [ ] 05 Profile Page — Full UI
+- [x] 05 Profile Page — Full UI
 - [ ] 06 Profile Save Logic
 - [ ] 07 AI Profile Extraction from Resume
 - [ ] 08 Resume PDF Generation from Profile
@@ -64,6 +64,10 @@ Update this file after every completed feature. Any AI agent reading this should
 - 2026-12-04 — 04 Schema: `jobs` adds `description`, `adzuna_id` (`UNIQUE (user_id, adzuna_id)` — Feature 10 should upsert on it), `updated_at`. `source_url` holds Adzuna `redirect_url`; `external_apply_url` stays empty until research. CHECKs on `source`, `job_type`, `match_score`, `agent_runs.status`, `agent_logs.level`; profile dropdown enums are validated in the app (so GPT extraction can't break inserts).
 - 2026-12-04 — 04 Schema: `profiles` adds `resume_pdf_key`; completion % / missing fields are computed in `lib/`, not stored; row is created lazily by Feature 06's upsert on `id`. `agent_logs.run_id` is nullable (research logs have only `job_id`). Grants: profiles/agent_runs S/I/U, jobs full CRUD, agent_logs S/I (append-only), anon nothing. Accepted: users can edit their own job rows (incl. `match_score`).
 - 2026-12-04 — 04 Storage: private `resumes` bucket (created via `storage create-bucket resumes --private` — not tracked by migrations). Replaced InsForge's default bucket-agnostic `storage_objects_owner_*` policies with path-scoped `resumes_owner_*` (first folder = `sub`); the defaults let a user insert into another user's folder. A new bucket needs its own policies.
+- 2026-12-04 — 05 Profile UI: one controlled `useState<ProfileFormData>` in `ProfileForm` (client). `ProfileFormData` = `Profile` minus `id`, timestamps, `is_complete`, `resume_pdf_url/key` (`types/index.ts`); sections get `data` + a typed `ProfileFieldUpdater`. Feature 06's `saveProfile()` takes this object.
+- 2026-12-04 — 05 Profile UI: completion banner (`CompletionIndicator`) is a Server Component fed by `getProfileCompletion()` (`lib/profile-completion.ts`) on the **saved** profile — not live while typing; hidden at 100%. Required: full name, email, phone, location, current title, experience level, years, skills (≥1), work experience (≥1 role with company + title), education (degree + field + institution), job titles seeking, remote preference.
+- 2026-12-04 — 05 Profile UI: work-experience dates are `<input type="month">` → `"YYYY-MM"`; "Currently working here" sets `endDate: null`. Max 3 roles (`MAX_WORK_EXPERIENCE`). Skills/Industries are tag inputs; Job Titles Seeking / Preferred Locations are comma-separated text → `string[]`. Empty text fields map to `null`; empty education maps to `null`.
+- 2026-12-04 — 05 Profile UI: email comes from the session (`requireUser()`), read-only; everything else from `lib/mock-profile.ts` (delete in 06). Dropdowns are styled native `<select>` (`SelectInput`, `parseOption()` narrows without `as`). Degree options are app-side (`DEGREE_OPTIONS`), column stays free text. Cover Letter Tone added to Job Preferences (in build plan, missing from design).
 
 ---
 
@@ -74,6 +78,8 @@ _Add notes here as the build progresses — workarounds, patterns, anything that
 - 01/02: "Get Started" / "Start for free" link to `/login`; signed-in users are forwarded to `/dashboard` by the login page.
 - 02 Auth: backend `allowed_redirect_urls` = `http://localhost:3000`, `http://localhost:3000/api/auth/callback` (managed in `insforge.toml` → `npx -y @insforge/cli config apply`). Add the production URL before deploying, and set `NEXT_PUBLIC_APP_URL` per environment.
 - 02 Auth: OAuth currently uses InsForge's shared dev OAuth apps (consent screen says "InsForge Platform"). Configure our own Google/GitHub OAuth apps in the InsForge dashboard before launch.
+- 05 Profile UI (bug fix in `lib/auth.ts`): with `partialPrefetching` on, `cookies()` can resolve during a runtime prerender, and the InsForge SDK's `Date.now()` (token expiry) then raised "unstable value `Date.now()` while prerendering" on every protected page once a user was signed in. Fixed with `await io()` (from `next/cache`) after the cookie check in `getCurrentUser()`. Any new helper that reads time/randomness after request data needs the same.
+- 05 Profile UI: Save Profile and Generate Resume from Profile are inert; the resume dropzone validates PDF + 5MB locally but uploads nothing. Navbar active state still deferred to Feature 14.
 - 02 Auth: `/dashboard`, `/profile`, `/find-jobs`, `/find-jobs/[id]` are `PagePlaceholder` stubs until their features land. New protected pages/actions/route handlers must call `requireUser()`.
 - Next 16 + Cache Components: run `npx next typegen` after adding routes so `PageProps<"/route">` types exist for `tsc`.
 - 01 Homepage: Footer "Privacy Policy" and "Terms & Condition" point to `#` — no pages exist and they are out of scope.

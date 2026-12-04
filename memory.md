@@ -1,42 +1,46 @@
-# Memory — Feature 01 Homepage
+# Memory — Feature 05 Profile Page UI (PR #3 open)
 
-Last updated: 2026-12-02 20:48
+Last updated: 2026-12-04
 
 ## What was built
 
-- `app/page.tsx` — homepage composed from components below (default export `HomePage`).
-- `components/layout/` — `Logo.tsx` (uses `/public/logo.png`, mark + wordmark), `Navbar.tsx` (public navbar: logo, Dashboard/Find Jobs/Profile links, "Start for free"), `Footer.tsx`.
-- `components/homepage/` — `Hero.tsx`, `CtaButtons.tsx` (shared by hero + bottom CTA), `DashboardPreview.tsx`, `HowItWorks.tsx` ("Manage Your Job Search With Ease"), `Features.tsx` ("Apply With More Confidence, Every Time"), `FeatureItem.tsx`, `Testimonial.tsx`, `BottomCta.tsx`, `SectionDivider.tsx`.
-- `app/globals.css` — added `@utility bg-glow` (pink/blue radial glow from accent-light/info-light via color-mix) and `@utility bg-hatch` (diagonal hatch bands).
-- Installed `lucide-react` (approved dependency).
-- Updated `context/ui-registry.md` (all homepage patterns/classes) and `context/progress-tracker.md` (01 checked, notes + decisions).
+- **05 Profile Page — Full UI** on branch `feature/05-profile-ui`, PR #3 (https://github.com/gusanchefullstack/jobpilot/pull/3) — open, not merged.
+  - `app/(app)/profile/page.tsx` — `requireUser()` inside `<Suspense>`; email from session, everything else from `lib/mock-profile.ts`.
+  - `components/profile/`: `CompletionIndicator`, `CompletionRing`, `ResumeUpload`, `ProfileForm`, `PersonalInfoSection`, `ProfessionalInfoSection`, `WorkExperienceSection`, `WorkExperienceItem`, `EducationSection`, `JobPreferencesSection`, plus primitives `FormField` (exports `inputClassName`), `SelectInput`, `FormSection`, `TagInput`, `CommaListInput`.
+  - `lib/profile-completion.ts` (`getProfileCompletion()`), `lib/profile-options.ts` (dropdown options, `parseOption()`, `MAX_WORK_EXPERIENCE`), `lib/profile-form.ts` (`toProfileFormData()`), `lib/mock-profile.ts`.
+  - `types/index.ts`: `ProfileFormData`, `ProfileFieldUpdater`.
+  - `context/ui-registry.md` and `context/progress-tracker.md` updated (05 checked, decisions recorded).
+- **Auth bug fix** (separate commit in PR #3): `lib/auth.ts` `getCurrentUser()` now calls `await io()` (from `next/cache`) after the cookie check.
 
 ## Decisions made
 
-- Marketing visuals (dashboard preview, jobs table, agent log, testimonial avatar) are the provided PNGs in `public/images/` via static `next/image` imports — not rebuilt in HTML.
-- Public Navbar is rendered in `app/page.tsx`, not the root layout — app pages (dashboard etc.) will need an auth-aware navbar with active states.
-- Marketing CTA buttons use dark `bg-text-slate` (per design); in-app primary buttons stay `bg-accent` per ui-rules.
-- Homepage content rail: `max-w-360 lg:px-20` with `border-x border-border`; split sections are `grid lg:grid-cols-2`, dashed gutter rail `pl-6 md:pl-12` → `border-l border-dashed`.
+All recorded in `context/progress-tracker.md`. The ones Feature 06 depends on:
+
+- Form state is one controlled `useState<ProfileFormData>` in `ProfileForm`; Feature 06's `saveProfile()` should take that typed object (not raw `FormData`).
+- Completion banner reflects the **saved** profile (server-computed), not live edits; hidden at 100%. Required fields list lives in `lib/profile-completion.ts` — `is_complete` in 06 should use the same function (`missing.length === 0`).
+- Work-experience dates are `"YYYY-MM"`; current role → `endDate: null`; max 3 roles.
+- Empty text inputs map to `null`; fully empty education maps to `null`.
+- Cover Letter Tone was added to Job Preferences (in build plan, not in design).
 
 ## Problems solved
 
-- Next 16: `next/image` `priority` is deprecated — use `preload` (or `loading="eager"`).
-- Tailwind IntelliSense flags arbitrary values that have canonical equivalents (e.g. `max-w-[1440px]` → `max-w-360`) — use canonical classes.
-- chrome-devtools full-page screenshots show lazy-loaded images blank; verify with viewport screenshots after scrolling. chrome-devtools can't save screenshots into the scratchpad path (outside its workspace roots) — omit `filePath`.
-- `sips --cropOffset` on the large design PNGs behaves unexpectedly (offset not from top) — crops of design files may come out from the wrong region.
+- Signed-in users saw every protected page stuck on its Suspense fallback: with `partialPrefetching` on, `cookies()` resolves during runtime prerender and the InsForge SDK's `Date.now()` errors. Fix: `await io()` before any SDK/time read after request data. Any new helper doing that needs the same.
+- Browser testing needs a real session in the Claude Chrome tab group — the user must sign in via OAuth in that specific tab (cookies are per profile).
 
 ## Current state
 
-- Homepage complete and visually verified against `context/designs/landing-page.png` at 1440px and 390px. Lint, `tsc --noEmit`, and `next build` pass.
-- "Get Started" / "Start for free" link to `/login` unconditionally; "Find Your First Match" → `/find-jobs`. Footer Privacy/Terms link to `#`.
-- Console 404s are prefetches of not-yet-built routes (/login, /dashboard, /find-jobs, /profile) — expected.
-- Nothing committed yet (all work is uncommitted on `main`).
+- PR #3 open with 2 commits (`fix(auth)` + `feat(profile)`); lint, tsc, `next build` pass; verified in browser (banner 75%, tags, Enter doesn't submit, 3-role cap, current-role checkbox, PDF type/5MB checks).
+- Not verified: mobile layout at phone width.
+- Save Profile, Generate Resume, and resume upload are intentionally inert.
+- `memory.md` is uncommitted on the branch.
 
 ## Next session starts with
 
-Feature 02 Auth: load the `insforge` skill + read `context/library-docs.md` InsForge section, then build `app/(auth)/login/page.tsx`, `app/(auth)/callback/page.tsx`, `lib/insforge-client.ts`, `lib/insforge-server.ts`, and route protection (check Next 16 docs in `node_modules/next/dist/docs/` — middleware may be renamed/changed). Then make homepage CTAs auth-aware (authenticated → `/dashboard`).
+Merge PR #3 (after a quick mobile-width check), pull `main`, create `feature/06-profile-save`, then run `/architect` for **06 Profile Save Logic**: `actions/profile.ts` `saveProfile(data: ProfileFormData)` upsert on `id`, resume upload to `resumes/{user_id}/resume.pdf` (persist url + key), `is_complete` from `getProfileCompletion()`, pre-fill from the DB row, delete `lib/mock-profile.ts`.
 
 ## Open questions
 
-- Should the homepage work be committed before starting Feature 02?
-- InsForge project/env vars (`NEXT_PUBLIC_INSFORGE_URL`, `NEXT_PUBLIC_INSFORGE_ANON_KEY`) — not yet confirmed whether they exist in `.env.local`.
+- Feature 06 is the first behavioral test of profiles RLS and the path-scoped `resumes` storage policies — watch for denials.
+- `architecture.md` / `library-docs.md` still describe the original PostHog plan (`lib/posthog-client.ts`, `NEXT_PUBLIC_POSTHOG_KEY`) — not aligned with what was built.
+- Before deploy: production URL in InsForge `allowed_redirect_urls`, set `NEXT_PUBLIC_APP_URL`, own Google/GitHub OAuth apps.
+- Navbar active state still deferred to Feature 14 (design shows it).

@@ -139,3 +139,19 @@ export type AgentLog = {
   level: AgentLogLevel;
   created_at: string;
 };
+
+// ---------------------------------------------------------------------------
+// Profile form (Feature 05) — the editable subset of a profile row.
+// Server-managed columns (id, timestamps, is_complete, resume file) are excluded;
+// Feature 06's saveProfile() receives this shape.
+// ---------------------------------------------------------------------------
+
+export type ProfileFormData = Omit<
+  Profile,
+  "id" | "created_at" | "updated_at" | "is_complete" | "resume_pdf_url" | "resume_pdf_key"
+>;
+
+export type ProfileFieldUpdater = <K extends keyof ProfileFormData>(
+  key: K,
+  value: ProfileFormData[K],
+) => void;
