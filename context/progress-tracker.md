@@ -6,9 +6,9 @@ Update this file after every completed feature. Any AI agent reading this should
 
 ## Current Status
 
-**Phase:** 3 — Find Jobs Page
-**Last completed:** 10 Adzuna Job Discovery
-**Next:** 11 Filter + Sort + Pagination
+**Phase:** 4 — Job Details Page
+**Last completed:** 11 Filter + Sort + Pagination
+**Next:** 12 Job Details Page — Full UI
 
 ---
 
@@ -32,7 +32,7 @@ Update this file after every completed feature. Any AI agent reading this should
 
 - [x] 09 Find Jobs Page — Full UI
 - [x] 10 Adzuna Job Discovery
-- [ ] 11 Filter + Sort + Pagination
+- [x] 11 Filter + Sort + Pagination
 
 ### Phase 4 — Job Details Page
 
@@ -94,6 +94,9 @@ Update this file after every completed feature. Any AI agent reading this should
 - 2026-12-04 — 10 Location: keyword `parseLocation()` (see library-docs → Adzuna). Live-verified: "Remote" (was 0 results with `where=Remote`) → 10 jobs; "London" → gb with £ salaries.
 - 2026-12-04 — 10 Table on real data (pulled forward from 11): `getJobsPage(userId, query)` selects only the list columns (`JobListItem` in `types/index.ts`) for the user, bounded at 1000 rows, and keeps the in-memory filter/sort/page; `lib/mock-jobs.ts` deleted. `SearchControls` calls `router.refresh()` after a successful search.
 - 2026-12-04 — 10 PostHog: `posthog-node` installed; `lib/posthog-server.ts` (`NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`). Route fires `job_search_started`; the agent fires `job_found` per saved job (`matchScore` may be null); both `shutdown()` before returning.
+- 2026-12-04 — 11 Query (agreed in /architect): `getJobsPage(userId, query)` filters, sorts and pages in InsForge — one query on the normal path (`count: "exact"` + `.range()`), 20 rows per page. High/Low = `gte`/`lt` `MATCH_THRESHOLD` (unscored only in All). Score sort = `match_score` desc `nullsFirst: false`, then `found_at` desc; every sort ends with `id` asc so pages are stable. The 1000-row in-memory pass is gone.
+- 2026-12-04 — 11 Search: case-insensitive "contains" on company OR title via `.or("company.ilike.…,title.ilike.…")`, no migration. `containsPattern()` escapes for LIKE (`\`, `%`, `_` literal), drops `*` (PostgREST's wildcard, not escapable), then double-quotes the value with `\` and `"` escaped so `,` `.` `:` `()` can't break the `or=` list. Unindexed — fine at per-user scale.
+- 2026-12-04 — 11 Counts/clamp: a page past the end gets PostgREST `PGRST103`; caught → head count → last page fetched, URL unchanged (same quiet clamp as 09). The unfiltered count (empty-state choice) runs only when the filtered result is empty and a filter is active.
 ---
 
 ## Notes
@@ -122,3 +125,4 @@ _Add notes here as the build progresses — workarounds, patterns, anything that
 - 09: verified in the browser — simulated search (empty-title error, pending, banner); text filter → `?q=` with focus kept; High filter + Newest sort + back/forward; "zzz" → no-matches state → Clear filters resets URL and input; page 2 ("21 to 24 of 24", Next disabled, unscored last); bar colours by band; "No jobs yet" state (via a temporary empty mock); whole-row click → `/find-jobs/[id]`; 375px → table scrolls inside its card, no page overflow. No console errors. Navbar active state still deferred to Feature 14.
 - 10: verified in the browser against the live APIs — "Frontend Engineer" in New York (10 jobs, 7 strong), Remote (10/10), London (10/7, £ salaries), New York again (dedupe: 30 rows / 30 unique `adzuna_id` after 4 runs; repeat re-scored 7 → 5 strong — normal GPT variance); table refreshes under the banner; 4 `agent_runs` `completed` with `jobs_found` 10; 8 `agent_logs` rows; 422 banner + profile link (by temporarily forcing the check — reverted) and no run created; no console errors. Unscored path forced (temporary `max_completion_tokens: 5`, reverted): "Backend Engineer" in "Toronto, ON" (ca) → "Found 10 jobs — none are strong matches yet.", 10 null scores sorted last, 10 `warning` logs with `job_id`, run `completed`; re-running re-scored all 10 (6 strong). PostHog received exactly 4 `job_search_started` + 40 `job_found` for the first four runs. **Not exercised:** the Adzuna-down / failed-run path.
 - 10: Adzuna titles can carry leading spaces — `discoverJobs()` trims title and company before saving.
+- 11: verified against live data (51 jobs incl. a temporary `ZZTEST a,b (c) "q" 50%_off back\slash C++` row, deleted afterwards): All/High/Low = 51/34/17 matching SQL; Match Score, Newest and Oldest orders identical to SQL `ORDER BY` across all 3 pages, unscored last (and excluded from Low → 16); `?page=9` → "41–51 of 51"; `?match=low&page=9` → page 1; searches `a,b`, `(c)`, `"q"`, `_`, `50%_off`, `back\slash`, `\`, `C++`, `ZZTEST CO` each match only the test row, `%` matches only the 2 titles with a literal `%`, `*` = no filter, `C#`/unknown text → no-matches state. No console errors; tsc/eslint/build pass.
