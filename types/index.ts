@@ -1,0 +1,141 @@
+// Row types for the InsForge tables created in migrations/ (Feature 04).
+// Keep in sync with the SQL — nullable columns are `| null`, array columns default to [].
+// Timestamps arrive from PostgREST as ISO strings.
+
+// ---------------------------------------------------------------------------
+// Shared enums (DB CHECK constraints enforce the job/run/log ones;
+// the profile ones are validated in the app)
+// ---------------------------------------------------------------------------
+
+export type ExperienceLevel = "junior" | "mid" | "senior" | "lead";
+export type RemotePreference = "remote" | "onsite" | "hybrid" | "any";
+export type CoverLetterTone = "formal" | "casual" | "enthusiastic";
+export type WorkAuthorization = "citizen" | "permanent_resident" | "visa_required";
+
+export type AgentRunStatus = "running" | "completed" | "failed";
+export type JobSource = "search" | "url";
+export type JobType = "fulltime" | "parttime" | "contract";
+export type AgentLogLevel = "info" | "success" | "warning" | "error";
+
+// ---------------------------------------------------------------------------
+// profiles
+// ---------------------------------------------------------------------------
+
+export type WorkExperience = {
+  company: string;
+  title: string;
+  startDate: string;
+  endDate: string | null;
+  isCurrent: boolean;
+  responsibilities: string;
+};
+
+export type Education = {
+  degree: string;
+  fieldOfStudy: string;
+  institution: string;
+  graduationYear: number | null;
+};
+
+export type Profile = {
+  id: string;
+  full_name: string | null;
+  email: string | null;
+  phone: string | null;
+  location: string | null;
+  current_title: string | null;
+  // Stored as text; values outside the union are possible until validated by the app
+  experience_level: ExperienceLevel | null;
+  years_experience: number | null;
+  skills: string[];
+  industries: string[];
+  work_experience: WorkExperience[];
+  education: Education | null;
+  job_titles_seeking: string[];
+  remote_preference: RemotePreference | null;
+  preferred_locations: string[];
+  salary_expectation: string | null;
+  cover_letter_tone: CoverLetterTone | null;
+  linkedin_url: string | null;
+  portfolio_url: string | null;
+  work_authorization: WorkAuthorization | null;
+  resume_pdf_url: string | null;
+  resume_pdf_key: string | null;
+  is_complete: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+// ---------------------------------------------------------------------------
+// agent_runs
+// ---------------------------------------------------------------------------
+
+export type AgentRun = {
+  id: string;
+  user_id: string;
+  status: AgentRunStatus;
+  job_title_searched: string | null;
+  location_searched: string | null;
+  jobs_found: number;
+  started_at: string;
+  completed_at: string | null;
+};
+
+// ---------------------------------------------------------------------------
+// jobs
+// ---------------------------------------------------------------------------
+
+export type CompanyResearch = {
+  companyOverview: string;
+  techStack: string[];
+  culture: string[];
+  whyThisRole: string;
+  yourEdge: string[];
+  gapsToAddress: string[];
+  smartQuestions: string[];
+  interviewPrep: string[];
+  sources: string[];
+};
+
+export type Job = {
+  id: string;
+  user_id: string;
+  run_id: string | null;
+  source: JobSource;
+  adzuna_id: string | null;
+  source_url: string | null;
+  external_apply_url: string | null;
+  title: string;
+  company: string;
+  location: string | null;
+  salary: string | null;
+  job_type: JobType | null;
+  description: string | null;
+  about_role: string | null;
+  responsibilities: string[];
+  requirements: string[];
+  nice_to_have: string[];
+  benefits: string[];
+  about_company: string | null;
+  match_score: number | null;
+  match_reason: string | null;
+  matched_skills: string[];
+  missing_skills: string[];
+  company_research: CompanyResearch | null;
+  found_at: string;
+  updated_at: string;
+};
+
+// ---------------------------------------------------------------------------
+// agent_logs
+// ---------------------------------------------------------------------------
+
+export type AgentLog = {
+  id: string;
+  user_id: string;
+  run_id: string | null;
+  job_id: string | null;
+  message: string;
+  level: AgentLogLevel;
+  created_at: string;
+};

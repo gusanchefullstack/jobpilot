@@ -190,7 +190,8 @@ const { data, error } = await insforge.storage
 
 **Storage paths:**
 
-- Base resume: `resumes/{user_id}/resume.pdf`
+- Base resume: bucket `resumes`, key `{user_id}/resume.pdf`
+- The bucket is private — store `key` in `profiles.resume_pdf_key` and read the file by key (download / signed URL); the returned `url` is not publicly fetchable
 
 **Rules:**
 

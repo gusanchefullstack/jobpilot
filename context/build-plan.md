@@ -107,9 +107,9 @@ Wire profile form to InsForge DB.
 
 - Server Action in actions/profile.ts saves all form fields to profiles table
 - Resume PDF uploaded to InsForge Storage at resumes/{user_id}/resume.pdf with upsert: true
-- resume_pdf_url saved to profiles table after upload
+- resume_pdf_url and resume_pdf_key saved to profiles table after upload
 - is_complete set to true when all required fields are filled
-- Completion percentage and missing fields calculated and saved
+- Completion percentage and missing fields computed from the profile row in `lib/` (not stored)
 - Form pre-fills with existing data on return visits
 - revalidatePath('/profile') called after save
 
@@ -150,7 +150,7 @@ Generate a clean professional PDF resume from current profile data using GPT-4o.
   - Clean professional language throughout
 - @react-pdf/renderer renders GPT-4o output into clean single-page PDF using renderToBuffer()
 - Buffer uploaded to InsForge Storage at resumes/{user_id}/resume.pdf with upsert: true
-- resume_pdf_url updated in profiles table
+- resume_pdf_url and resume_pdf_key updated in profiles table
 
 ---
 

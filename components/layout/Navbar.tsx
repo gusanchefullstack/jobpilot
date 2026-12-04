@@ -1,8 +1,13 @@
+"use client";
+
 import Link from "next/link";
+import { useEffect } from "react";
 import { LogOut } from "lucide-react";
+import posthog from "posthog-js";
 
 import { signOut } from "@/actions/auth";
 import { Logo } from "@/components/layout/Logo";
+import { insforge } from "@/lib/insforge-client";
 
 const NAV_LINKS = [
   { href: "/dashboard", label: "Dashboard" },
@@ -18,9 +23,24 @@ type Props = {
   variant?: "public" | "app";
 };
 
-// Static on purpose (no session read) so pages keep their prerendered shell.
-// Signed-in visitors hitting "Start for free" are sent on by /login.
 export function Navbar({ variant = "public" }: Props) {
+  useEffect(() => {
+    if (variant !== "app") return;
+
+    void insforge.auth
+      .getCurrentUser()
+      .then(({ data }) => {
+        const user = data.user;
+        if (!user) return;
+
+        posthog.identify(user.id, {
+          email: user.email,
+          ...(user.profile?.name ? { name: user.profile.name } : {}),
+        });
+      })
+      .catch(() => {});
+  }, [variant]);
+
   return (
     <header className="w-full border-b border-border bg-surface">
       <div className="mx-auto grid h-16 max-w-360 grid-cols-[1fr_auto_1fr] items-center px-6 lg:px-20">
@@ -39,7 +59,14 @@ export function Navbar({ variant = "public" }: Props) {
         </nav>
 
         {variant === "app" ? (
-          <form action={signOut} className="col-start-3 justify-self-end">
+          <form
+            action={signOut}
+            className="col-start-3 justify-self-end"
+            onSubmit={() => {
+              posthog.capture("user_logged_out");
+              posthog.reset();
+            }}
+          >
             <button
               type="submit"
               className="inline-flex items-center gap-2 rounded-md border border-border bg-surface px-4 py-2 text-sm font-medium text-text-primary shadow-sm transition-colors hover:bg-surface-secondary"

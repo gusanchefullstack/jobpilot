@@ -2,6 +2,7 @@
 
 import { useFormStatus } from "react-dom";
 import { LoaderCircle } from "lucide-react";
+import posthog from "posthog-js";
 import type { ComponentType, SVGProps } from "react";
 
 import { signInWithProvider } from "@/actions/auth";
@@ -32,6 +33,7 @@ function ProviderButtons() {
         value={id}
         disabled={pending}
         aria-busy={isPending}
+        onClick={() => posthog.capture("oauth_sign_in_started", { provider: id })}
         className="inline-flex h-11 w-full items-center justify-center gap-3 rounded-md border border-border bg-surface px-4 text-sm font-medium text-text-primary shadow-sm transition-colors hover:bg-surface-secondary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-60"
       >
         {isPending ? (

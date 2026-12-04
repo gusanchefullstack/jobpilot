@@ -6,9 +6,9 @@ Update this file after every completed feature. Any AI agent reading this should
 
 ## Current Status
 
-**Phase:** 1 — Foundation
-**Last completed:** 02 Auth
-**Next:** 03 PostHog Initialization
+**Phase:** 2 — Profile Page
+**Last completed:** 04 Database Schema
+**Next:** 05 Profile Page — Full UI
 
 ---
 
@@ -18,8 +18,8 @@ Update this file after every completed feature. Any AI agent reading this should
 
 - [x] 01 Homepage
 - [x] 02 Auth
-- [ ] 03 PostHog Initialization
-- [ ] 04 Database Schema
+- [x] 03 PostHog Initialization
+- [x] 04 Database Schema
 
 ### Phase 2 — Profile Page
 
@@ -57,6 +57,13 @@ Update this file after every completed feature. Any AI agent reading this should
 - 2026-12-04 — Cache Components is on, so session reads must sit in `<Suspense>`. Auth is verified per page with `requireUser()` (lib/auth.ts DAL), not in `(app)/layout.tsx` — Next docs: layouts don't re-run on navigation. Protected pages live in the `(app)` route group.
 - 2026-12-04 — Homepage stays fully static: CTAs/"Start for free" always link to `/login`, and `/login` redirects verified users to `/dashboard`.
 - 2026-12-04 — Google icon is single-colour (`currentColor`) to keep the no-hex rule.
+- 2026-12-04 — 03 PostHog: browser client initialised in `instrumentation-client.ts` (Next 16 client instrumentation hook) instead of a provider in the root layout or a `lib/posthog-client.ts` module. Components import `posthog` from `posthog-js` directly. Env vars are `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` + `NEXT_PUBLIC_POSTHOG_HOST` (not `NEXT_PUBLIC_POSTHOG_KEY`).
+- 2026-12-04 — 03 PostHog: `posthog.identify(user.id, { email, name })` runs in the app-variant `Navbar` (client effect via the InsForge browser client), so it fires on every signed-in page, not only right after login. `posthog.reset()` + `user_logged_out` capture on the sign-out form submit.
+- 2026-12-04 — 03 PostHog: server-side logging goes through OpenTelemetry → PostHog Logs (`instrumentation.ts` exports `posthogLogProvider` / `getPostHogLogger()`); the OAuth callback emits `oauth_callback_*` log records and flushes them in `after()`.
+- 2026-12-04 — 04 Schema: managed as CLI migrations in `migrations/` (`init-schema`, `resumes-storage-policies`); never edit applied files — add a new migration. Owner columns reference `auth.users(id)` (not `profiles`) with `ON DELETE CASCADE`. Child→parent links are composite FKs on `(id, user_id)` so a job/log can only point at the same user's run/job; `ON DELETE SET NULL (col)`.
+- 2026-12-04 — 04 Schema: `jobs` adds `description`, `adzuna_id` (`UNIQUE (user_id, adzuna_id)` — Feature 10 should upsert on it), `updated_at`. `source_url` holds Adzuna `redirect_url`; `external_apply_url` stays empty until research. CHECKs on `source`, `job_type`, `match_score`, `agent_runs.status`, `agent_logs.level`; profile dropdown enums are validated in the app (so GPT extraction can't break inserts).
+- 2026-12-04 — 04 Schema: `profiles` adds `resume_pdf_key`; completion % / missing fields are computed in `lib/`, not stored; row is created lazily by Feature 06's upsert on `id`. `agent_logs.run_id` is nullable (research logs have only `job_id`). Grants: profiles/agent_runs S/I/U, jobs full CRUD, agent_logs S/I (append-only), anon nothing. Accepted: users can edit their own job rows (incl. `match_score`).
+- 2026-12-04 — 04 Storage: private `resumes` bucket (created via `storage create-bucket resumes --private` — not tracked by migrations). Replaced InsForge's default bucket-agnostic `storage_objects_owner_*` policies with path-scoped `resumes_owner_*` (first folder = `sub`); the defaults let a user insert into another user's folder. A new bucket needs its own policies.
 
 ---
 
@@ -72,3 +79,7 @@ _Add notes here as the build progresses — workarounds, patterns, anything that
 - 01 Homepage: Footer "Privacy Policy" and "Terms & Condition" point to `#` — no pages exist and they are out of scope.
 - 01 Homepage: Dashboard preview, jobs table, agent log and avatar are the provided PNGs in `public/images/`, not rebuilt in HTML.
 - Next 16: `next/image` `priority` is deprecated — use `preload`.
+- 04 Schema: `npx -y @insforge/cli db query` refuses `set_config`/`SET ROLE` ("Changing SQL session configuration is not allowed"), so RLS can't be impersonation-tested from the CLI. Policies/grants were verified structurally; the first real behavioral check happens with a signed-in user in Feature 06.
+- 04 Schema: `system.update_updated_at()` is InsForge's built-in trigger function — reuse it for any new `updated_at` columns.
+- 03 PostHog: `lib/posthog-server.ts` (posthog-node, `flushAt: 1`, `flushInterval: 0`) is NOT built yet — `posthog-node` isn't installed. Create it in Feature 10, where the first server-side events (`job_search_started`, `job_found`) fire.
+- 03 PostHog: client events so far — `marketing_cta_clicked` (homepage CTAs), `oauth_sign_in_started` (login buttons), `user_logged_out`. `Navbar` and `CtaButtons` became Client Components for this.
