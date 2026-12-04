@@ -124,8 +124,18 @@ After building any component — update this file with the component name, file 
 
 - Dropzone `rounded-xl border border-dashed px-6 py-10 text-center`, idle `border-border-muted`, dragging `border-accent bg-accent-muted`; icon bubble `size-12 rounded-full border border-border shadow-sm` + `CloudUpload text-accent`.
 - Selected-file row `rounded-md border border-border bg-surface-secondary px-3 py-2.5` + `FileText text-accent`. Errors use the Error banner pattern.
+- States (06): uploading swaps `CloudUpload` for `LoaderCircle animate-spin`, title → "Uploading…", dropzone `cursor-wait opacity-70` + `aria-busy`; button label "Replace Resume" once a resume exists; file row meta `text-xs text-text-muted` ("3 KB · Uploaded" / "Resume on file").
 - In-app primary button: `rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground shadow-sm hover:bg-accent-dark` (+ icon `size-4 gap-2`). Secondary: `rounded-md border border-border bg-surface px-4 py-2 text-sm font-medium text-text-primary shadow-sm hover:bg-surface-secondary`.
 
 ### Work experience — `WorkExperienceSection.tsx` / `WorkExperienceItem.tsx`
 
 - Role card `rounded-xl border border-border bg-surface-secondary p-5` (nested inside the 16px card — 2 radius levels max). "Add role" text button `text-sm font-medium text-accent hover:text-accent-dark` + `Plus size-4`. Remove `Trash2 size-4 text-text-muted hover:text-error`. Empty state dashed box `text-sm text-text-muted`.
+
+### Save feedback (inline) — `components/profile/ProfileForm.tsx`
+
+- Pending submit: button `disabled:opacity-60` + `LoaderCircle size-4 animate-spin`, label "Saving…".
+- Success: `role="status"` `mt-4 flex items-center gap-2 rounded-md border border-success/30 bg-success-lightest px-3 py-2.5 text-sm text-success-foreground` + lucide `CircleCheck size-4`. Error uses the Error banner pattern. Both clear on the next edit.
+
+### Page load error card — `app/(app)/profile/page.tsx`
+
+- Card classes + `flex items-start gap-3`, `role="alert"`, `CircleAlert size-5 text-error`, title `text-base font-semibold`, body `text-sm text-text-secondary`. Used instead of an empty form when a read fails.

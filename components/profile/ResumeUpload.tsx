@@ -1,12 +1,20 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { CircleAlert, CloudUpload, FileText, X } from "lucide-react";
+import { CircleAlert, CloudUpload, FileText, LoaderCircle } from "lucide-react";
+
+import { saveResume } from "@/actions/profile";
+import { insforge } from "@/lib/insforge-client";
 
 type Props = {
-  // Name of the resume already on file, if any (Feature 06 passes it in)
-  existingFileName?: string | null;
+  userId: string;
+  // profiles.resume_pdf_key — set once a resume has been uploaded before
+  existingResumeKey: string | null;
 };
+
+type UploadStatus = "idle" | "uploading" | "uploaded";
+
+const UPLOAD_ERROR = "We couldn't upload your resume. Please try again.";
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
@@ -23,27 +31,59 @@ function formatSize(bytes: number): string {
     : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-// Visual only in Feature 05 — the file is kept locally, nothing is uploaded.
-export function ResumeUpload({ existingFileName = null }: Props) {
+// Uploads straight from the browser to resumes/{user_id}/resume.pdf (the private
+// bucket's path-scoped RLS allows only the owner's folder; same key = overwrite),
+// then records url + key on the profile via the saveResume Server Action.
+export function ResumeUpload({ userId, existingResumeKey }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [status, setStatus] = useState<UploadStatus>("idle");
   const [error, setError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
-  function handleFile(candidate: File | undefined) {
-    if (!candidate) return;
-    const problem = validateResume(candidate);
-    setError(problem);
-    setFile(problem ? null : candidate);
-  }
+  const isUploading = status === "uploading";
 
-  function clearFile() {
-    setFile(null);
+  async function uploadResume(candidate: File) {
+    setStatus("uploading");
     setError(null);
-    if (inputRef.current) inputRef.current.value = "";
+    try {
+      const { data, error: uploadError } = await insforge.storage
+        .from("resumes")
+        .upload(`${userId}/resume.pdf`, candidate);
+      if (uploadError || !data) {
+        console.error("[ResumeUpload] upload failed", uploadError);
+        throw new Error("upload failed");
+      }
+
+      const result = await saveResume({ url: data.url, key: data.key });
+      if (!result.success) throw new Error(result.error ?? "save failed");
+
+      setFile(candidate);
+      setStatus("uploaded");
+    } catch (uploadFailure) {
+      console.error("[ResumeUpload]", uploadFailure);
+      setError(UPLOAD_ERROR);
+      setStatus("idle");
+    } finally {
+      if (inputRef.current) inputRef.current.value = "";
+    }
   }
 
-  const fileName = file?.name ?? existingFileName;
+  function handleFile(candidate: File | undefined) {
+    if (!candidate || isUploading) return;
+    const problem = validateResume(candidate);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    void uploadResume(candidate);
+  }
+
+  function openPicker() {
+    if (!isUploading) inputRef.current?.click();
+  }
+
+  const hasResume = status === "uploaded" || existingResumeKey !== null;
 
   return (
     <section className="rounded-2xl border border-border bg-surface p-6 shadow-sm md:p-8">
@@ -64,27 +104,33 @@ export function ResumeUpload({ existingFileName = null }: Props) {
           setIsDragging(false);
           handleFile(event.dataTransfer.files[0]);
         }}
-        onClick={() => inputRef.current?.click()}
-        className={`mt-6 flex cursor-pointer flex-col items-center rounded-xl border border-dashed px-6 py-10 text-center ${
-          isDragging ? "border-accent bg-accent-muted" : "border-border-muted bg-surface"
-        }`}
+        onClick={openPicker}
+        aria-busy={isUploading}
+        className={`mt-6 flex flex-col items-center rounded-xl border border-dashed px-6 py-10 text-center ${
+          isUploading ? "cursor-wait opacity-70" : "cursor-pointer"
+        } ${isDragging ? "border-accent bg-accent-muted" : "border-border-muted bg-surface"}`}
       >
         <span className="flex size-12 items-center justify-center rounded-full border border-border bg-surface shadow-sm">
-          <CloudUpload aria-hidden className="size-5 text-accent" />
+          {isUploading ? (
+            <LoaderCircle aria-hidden className="size-5 animate-spin text-accent" />
+          ) : (
+            <CloudUpload aria-hidden className="size-5 text-accent" />
+          )}
         </span>
         <p className="mt-4 text-sm font-semibold text-text-primary">
-          Click to upload or drag and drop
+          {isUploading ? "Uploading…" : "Click to upload or drag and drop"}
         </p>
         <p className="mt-1 text-xs text-text-secondary">PDF formatting only. Maximum file size 5MB.</p>
         <button
           type="button"
+          disabled={isUploading}
           onClick={(event) => {
             event.stopPropagation();
-            inputRef.current?.click();
+            openPicker();
           }}
-          className="mt-5 rounded-md border border-border bg-surface px-4 py-2 text-sm font-medium text-text-primary shadow-sm hover:bg-surface-secondary focus-visible:ring-1 focus-visible:ring-accent focus-visible:outline-none"
+          className="mt-5 rounded-md border border-border bg-surface px-4 py-2 text-sm font-medium text-text-primary shadow-sm hover:bg-surface-secondary focus-visible:ring-1 focus-visible:ring-accent focus-visible:outline-none disabled:opacity-60"
         >
-          Select Resume
+          {hasResume ? "Replace Resume" : "Select Resume"}
         </button>
         <input
           ref={inputRef}
@@ -107,23 +153,15 @@ export function ResumeUpload({ existingFileName = null }: Props) {
         </div>
       )}
 
-      {fileName && (
+      {hasResume && !isUploading && (
         <div className="mt-4 flex items-center gap-3 rounded-md border border-border bg-surface-secondary px-3 py-2.5">
           <FileText aria-hidden className="size-4 shrink-0 text-accent" />
           <span className="min-w-0 flex-1 truncate text-sm font-medium text-text-primary">
-            {fileName}
+            {file?.name ?? "resume.pdf"}
           </span>
-          {file && <span className="text-xs text-text-muted">{formatSize(file.size)}</span>}
-          {file && (
-            <button
-              type="button"
-              onClick={clearFile}
-              aria-label="Remove selected resume"
-              className="rounded-sm text-text-muted hover:text-text-primary"
-            >
-              <X className="size-4" />
-            </button>
-          )}
+          <span className="text-xs text-text-muted">
+            {file ? `${formatSize(file.size)} · Uploaded` : "Resume on file"}
+          </span>
         </div>
       )}
 

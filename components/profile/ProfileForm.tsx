@@ -1,6 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
+
+import { saveProfile } from "@/actions/profile";
 
 import { EducationSection } from "@/components/profile/EducationSection";
 import { JobPreferencesSection } from "@/components/profile/JobPreferencesSection";
@@ -13,21 +16,34 @@ type Props = {
   initialData: ProfileFormData;
 };
 
-// Holds the whole profile as one controlled object. Feature 06 sends `data`
-// to the saveProfile() Server Action on submit.
+type SaveResult = {
+  success: boolean;
+  error?: string;
+};
+
+// Holds the whole profile as one controlled object and sends it to the
+// saveProfile() Server Action on submit. revalidatePath refreshes the banner.
 export function ProfileForm({ initialData }: Props) {
   const [data, setData] = useState<ProfileFormData>(initialData);
+  const [result, setResult] = useState<SaveResult | null>(null);
+  const [isSaving, startSaving] = useTransition();
 
   const updateField: ProfileFieldUpdater = (key, value) => {
     setData((previous) => ({ ...previous, [key]: value }));
+    setResult(null);
   };
+
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setResult(null);
+    startSaving(async () => {
+      setResult(await saveProfile(data));
+    });
+  }
 
   return (
     <form
-      onSubmit={(event) => {
-        // No save logic until Feature 06
-        event.preventDefault();
-      }}
+      onSubmit={handleSubmit}
       className="rounded-2xl border border-border bg-surface p-6 shadow-sm md:p-8"
     >
       <h2 className="text-xl font-semibold text-text-primary">Profile Information</h2>
@@ -46,10 +62,30 @@ export function ProfileForm({ initialData }: Props) {
       <div className="mt-10 border-t border-border pt-8">
         <button
           type="submit"
-          className="w-full rounded-md bg-accent px-4 py-2.5 text-sm font-medium text-accent-foreground shadow-sm hover:bg-accent-dark focus-visible:ring-1 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:outline-none"
+          disabled={isSaving}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-accent px-4 py-2.5 text-sm font-medium text-accent-foreground shadow-sm hover:bg-accent-dark focus-visible:ring-1 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:outline-none disabled:opacity-60"
         >
-          Save Profile
+          {isSaving && <LoaderCircle aria-hidden className="size-4 animate-spin" />}
+          {isSaving ? "Saving…" : "Save Profile"}
         </button>
+        {result?.success && (
+          <p
+            role="status"
+            className="mt-4 flex items-center gap-2 rounded-md border border-success/30 bg-success-lightest px-3 py-2.5 text-sm text-success-foreground"
+          >
+            <CircleCheck aria-hidden className="size-4 shrink-0" />
+            Profile saved.
+          </p>
+        )}
+        {result && !result.success && (
+          <div
+            role="alert"
+            className="mt-4 flex items-start gap-2 rounded-md border border-error/30 bg-error/10 px-3 py-2.5 text-sm text-error"
+          >
+            <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+            {result.error ?? "We couldn't save your profile. Please try again."}
+          </div>
+        )}
       </div>
     </form>
   );

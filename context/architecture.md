@@ -68,7 +68,7 @@
 │   └── types.ts                           → Agent-specific TypeScript types
 ├── actions/
 │   ├── auth.ts                            → OAuth start + sign out (createAuthActions)
-│   ├── profile.ts                         → Profile save + update
+│   ├── profile.ts                         → saveProfile (zod-validated upsert) + saveResume (records browser upload)
 │   └── jobs.ts                            → Job status updates
 ├── components/
 │   ├── ui/                                → shadcn/ui components only
@@ -104,6 +104,11 @@
 │   ├── insforge-server.ts                 → InsForge server client
 │   ├── auth.ts                            → Auth DAL — getCurrentUser(), requireUser()
 │   ├── auth-constants.ts                  → OAuth providers, PKCE cookie name, login error copy
+│   ├── profile-data.ts                    → getProfile() (server read), emptyProfileFormData()
+│   ├── profile-schema.ts                  → zod schema for saveProfile input
+│   ├── profile-completion.ts              → completion % + missing fields (never stored)
+│   ├── profile-options.ts                 → dropdown options, parseOption(), MAX_WORK_EXPERIENCE
+│   ├── profile-form.ts                    → Profile row → ProfileFormData
 │   ├── browserbase.ts                     → Browserbase session creation + management
 │   ├── stagehand.ts                       → Stagehand initialisation with Browserbase session
 │   ├── adzuna.ts                          → Adzuna API client
