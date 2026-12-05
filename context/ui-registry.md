@@ -241,6 +241,32 @@ Last updated: 2026-12-04 (Feature 12)
 - **Match score pill** (`JobHeader`): `rounded-full px-2 py-0.5 text-xs font-medium` coloured by `scoreTone()` — strong `bg-success-lightest text-success-foreground`, good `bg-info-lightest text-info-foreground`, weak `bg-warning/10 text-warning`; unscored `bg-surface-tertiary text-text-secondary` "Not scored". Separated from the company by a `size-1 rounded-full bg-text-muted` dot.
 - **Info cards** are a `dl` (`grid sm:grid-cols-2 lg:grid-cols-4 gap-4`): value `text-sm font-semibold text-text-primary truncate` with `title` for the full text, label below `text-xs font-medium tracking-wide text-text-secondary uppercase` (DOM order dt→dd, `flex-col-reverse`). Missing value = muted "—".
 - **Skill badges**: `inline-flex gap-1.5 rounded-full px-3 py-1 text-sm font-medium` + icon `size-3.5` — matched `bg-success-lightest text-success-foreground` + `Check`; gaps `bg-accent-muted text-accent` + `X` (follows the design, not the "red tags" in project-overview). Group label `text-sm text-text-secondary`; empty group → muted "None". The card is hidden for unscored jobs.
-- **Company Research card**: header row `p-6 border-b` (title + action), body is the ui-rules empty state (`px-6 py-16 text-center`, icon bubble `size-12 rounded-full border bg-surface shadow-sm`, title `text-base font-medium`, copy `text-sm text-text-muted max-w-sm`). Errors = Error banner inside the body above the empty state; pending swaps the copy for "Researching {company}…".
+- **Company Research card**: header row `p-6 border-b` (title + optional `text-xs text-text-muted` "Researched {time}" + action), body is either the ui-rules empty state (`px-6 py-16 text-center`, icon bubble `size-12 rounded-full border bg-surface shadow-sm`, title `text-base font-medium`, copy `text-sm text-text-muted max-w-sm`) or the dossier view (see below). Errors = Error banner at the top of the body; pending swaps the button icon for `LoaderCircle animate-spin` + "Researching…".
 - External links (View Job Post, Apply Now) open in a new tab with an `sr-only` "(opens in a new tab)".
 - `not-found.tsx` reuses the empty-state block inside a single card (`SearchX`) with a secondary "Back to Jobs" button.
+
+### Company dossier view — `components/job-details/CompanyResearch.tsx`
+
+File: components/job-details/CompanyResearch.tsx
+Last updated: 2026-12-04 (Feature 13)
+
+| Property         | Class |
+| ---------------- | ----- |
+| Background       | body inherits the card's `bg-surface`; "Your edge" panel `bg-accent-muted` |
+| Border           | "Your edge" `border border-accent/30`; sources footer `border-t border-border pt-4` |
+| Border radius    | "Your edge" `rounded-xl` (nested in the `rounded-2xl` card — 2 levels max); tech tags `rounded-full` |
+| Text — primary   | paragraphs `text-base leading-7 text-text-primary`; bullets `text-sm leading-6 text-text-primary` |
+| Text — secondary | section titles = `eyebrowTitleClassName`; sources `text-xs text-text-muted`, links `font-medium text-text-secondary` |
+| Spacing          | body `p-6 flex-col gap-6`; title → content `mt-2`; bullets `space-y-1.5 pl-5`; tags `gap-2`; panel `p-4` |
+| Hover state      | source links `hover:text-accent`; "Research again" = In-app secondary, "Research Company" = In-app primary |
+| Shadow           | none inside the card |
+| Accent usage     | "Your edge" title `text-xs font-semibold tracking-wide text-accent uppercase` + `Sparkles size-4` |
+
+**Pattern notes:**
+
+- Bulleted lists: `list-disc marker:text-text-muted` — reuse for any AI-generated list content.
+- Neutral tag (tech stack): `rounded-full border border-border bg-surface-secondary px-3 py-1 text-sm font-medium text-text-dark` — distinct from the coloured skill badges, which carry meaning (have / gap).
+- Highlighted block = accent-tinted inner panel (same recipe as the Generate-resume panel), used once per card for the most important content.
+- Empty lists hide their section; the two paragraphs (overview, why this role) are always present.
+- Re-run state: the existing content stays; a `role="status"` line (`text-sm text-text-muted` + spinner) sits above it. Action button switches primary → secondary once content exists.
+- Sources footer: links show `host/path` with `ExternalLink size-3`; no sources → one muted sentence saying what the content is based on.
