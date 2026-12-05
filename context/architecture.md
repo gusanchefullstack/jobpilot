@@ -63,7 +63,7 @@
 │       │   └── extract/route.ts           → Extract profile data from uploaded resume PDF
 ├── agent/
 │   ├── adzuna.ts                          → discoverJobs(): run row → Adzuna → parallel GPT-4o scoring → upsert per job → logs/events
-│   ├── research.ts                        → Company research — Browserbase + Stagehand + GPT-4o
+│   ├── research.ts                        → researchCompany(): find homepage → browse (≤3 sub-pages) → GPT-4o dossier → jobs.company_research
 │   ├── matcher.ts                         → scoreJob() + buildProfileContext() (GPT-4o, validated by lib/job-match-schema.ts)
 │   ├── extractor.ts                       → GPT-4o job description extraction + structuring
 │   ├── resume-extractor.ts                → Resume PDF text (pdf-parse) → GPT-4o profile fields (Feature 07)
@@ -109,7 +109,7 @@
 │       ├── MatchReasoning.tsx             → GPT match reason (or unscored hint)
 │       ├── SkillsComparison.tsx           → matched vs gap skill badges (scored jobs only)
 │       ├── JobDescription.tsx             → stored Adzuna snippet
-│       ├── CompanyResearch.tsx            → client: empty state + Research Company → POST /api/agent/research
+│       ├── CompanyResearch.tsx            → client: empty state / dossier view + Research Company · Research again → POST /api/agent/research
 │       ├── ApplyButton.tsx                → full-width Apply Now (source_url, new tab)
 │       └── styles.ts                      → shared card / icon tile / eyebrow classes
 ├── lib/
@@ -134,8 +134,8 @@
 │   ├── find-jobs.ts                       → find request/response zod schemas + discoveryMessage() banner copy (client-safe)
 │   ├── job-match-schema.ts                → zod schema for GPT match output (score clamped, skill lists repaired)
 │   ├── utils.ts                           → MATCH_THRESHOLD (70) + shared helpers
-│   ├── browserbase.ts                     → Browserbase session creation + management
-│   ├── stagehand.ts                       → Stagehand initialisation with Browserbase session
+│   ├── browserbase.ts                     → Stagehand v4: launchResearchBrowser() (Browserbase, 120s api_timeout) + createStagehand() (server-only)
+│   ├── research-schema.ts                 → zod: Stagehand extract shapes, domain lookup, dossier (lenient), stored dossier, research API contract
 │   ├── adzuna.ts                          → Adzuna client: parseLocation(), searchJobs(), toJobType(), formatSalary() (server-only)
 │   └── posthog-server.ts                  → createPostHogServer() — posthog-node, flushAt 1 / flushInterval 0 (null when unconfigured)
 └── types/
@@ -198,15 +198,18 @@ API route in app/api/agent/research
         ↓
 Calls agent/research.ts
         ↓
-Single Browserbase session opens with Stagehand
+Find homepage: Adzuna redirect (rarely works) → GPT-4o domain lookup → name guess (each must answer)
         ↓
-Navigates to company homepage + sub pages
+Single Browserbase session (Stagehand v4): homepage (+ matchesCompany check) → up to 3 sub-pages
         ↓
-GPT-4o synthesizes dossier from extracted content
+Browser closed — GPT-4o synthesizes dossier from website research + job + profile
         ↓
-Dossier saved to jobs.company_research
+Dossier saved to jobs.company_research (sources + researchedAt set by the server)
         ↓
-Page data revalidated
+Client router.refresh()
+
+One synchronous request (~20–60s; browsing capped at ~115s). Any browser-side
+failure degrades to a dossier from the job + profile alone.
 ```
 
 ### Resume Operations (API Routes)
@@ -285,7 +288,7 @@ Source of truth: `migrations/` (applied with `npx -y @insforge/cli db migrations
 | source             | text        | search / url                                   |
 | adzuna_id          | text        | Adzuna listing id — `UNIQUE (user_id, adzuna_id)` dedupes repeat searches |
 | source_url         | text        | Adzuna `redirect_url` (View Job Post / Apply Now) |
-| external_apply_url | text        | Employer page — empty until research fills it  |
+| external_apply_url | text        | Employer page — unused (Adzuna redirects can't be followed server-side) |
 | title              | text        |                                                |
 | company            | text        |                                                |
 | location           | text        |                                                |
@@ -371,13 +374,9 @@ Both read `NEXT_PUBLIC_INSFORGE_URL` / `NEXT_PUBLIC_INSFORGE_ANON_KEY` automatic
 
 ## Browserbase Session Pattern
 
-```typescript
-// Company research session — single session, sequential page visits
-const session = await bb.sessions.create({
-  projectId: process.env.BROWSERBASE_PROJECT_ID!,
-  timeout: 120, // 2 minute session — visits 3-4 pages max
-});
-```
+See `lib/browserbase.ts` — Stagehand v4 launches the session itself:
+`browserbase.launch({ apiKey, projectId, api_timeout: 120 })` → `Stagehand.create({ browser, model })`.
+One session per research run; close both handles in `finally`.
 
 ---
 
@@ -406,41 +405,20 @@ const data = await response.json();
 
 ## Company Research Pattern
 
+Implemented in `agent/research.ts` (Feature 13) — the code is the reference. Outline:
+
 ```typescript
-// Single session — visits company homepage and sub pages sequentially
-const stagehand = new Stagehand({
-  env: "BROWSERBASE",
-  apiKey: process.env.BROWSERBASE_API_KEY!,
-  projectId: process.env.BROWSERBASE_PROJECT_ID!,
-  browserbaseSessionID: session.id,
-  modelName: "gpt-4o",
-  modelClientOptions: { apiKey: process.env.OPENAI_API_KEY! },
-});
-
-await stagehand.init();
-const page = stagehand.page;
-
-// Clean company name and construct homepage URL
-const cleanName = companyName
-  .replace(/\s*(Inc\.?|LLC|Ltd\.?|Corp\.?|Co\.?).*$/i, "")
-  .trim()
-  .toLowerCase()
-  .replace(/\s+/g, "");
-
-const homepageUrl = `https://www.${cleanName}.com`;
-
-// Navigate and extract — graceful fallback if page not found
+const browser = await launchResearchBrowser();          // lib/browserbase.ts
+const stagehand = await createStagehand(browser);
 try {
-  await page.goto(homepageUrl);
-  await page.waitForLoadState("networkidle");
-  const content = await stagehand.extract({ instruction: "..." });
-} catch (error) {
-  // Log and continue — GPT-4o will synthesize from what was found
-  await logAgentError(jobId, error);
+  const [page] = await browser.context.pages();
+  await page.goto(homepageUrl, { waitUntil: "domcontentloaded", timeout: 20_000 });
+  const { data } = await stagehand.extract(instruction, homepageExtractSchema, { timeout });
+  // matchesCompany false or empty → stop browsing; else up to 3 sub-pages
+} finally {
+  await stagehand.close();
+  await browser.close();
 }
-
-// Always close session when done
-await stagehand.close();
 ```
 
 ---
@@ -455,8 +433,8 @@ Rules the AI agent must never violate:
 - All InsForge server-side writes use `createInsforgeServer()` — never the browser client.
 - No hardcoded hex values or raw Tailwind color classes in components — use CSS variables from ui-tokens.md.
 - Every Stagehand action is wrapped in try/catch. Failures are logged to agent_logs, never thrown to crash the run.
-- Company research always returns a dossier — even if browser research fails, GPT-4o synthesizes from company name and job description alone. Never return empty.
-- Browserbase sessions are always closed with stagehand.close() when done — never leave sessions open.
+- Company research always returns a dossier when the browser side fails — GPT-4o synthesizes from the job posting and profile alone. Only a failed synthesis (or missing keys) is an error, and then nothing is saved.
+- Browserbase sessions are always closed (stagehand.close() + browser.close() in finally) — never leave sessions open.
 - Always scope InsForge queries to the current user_id — never query without a user filter.
 - Adzuna API always includes category=it-jobs — never search without this filter.
 - jobs.source is always 'search' or 'url' — never any other value.

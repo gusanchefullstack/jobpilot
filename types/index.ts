@@ -94,7 +94,10 @@ export type CompanyResearch = {
   gapsToAddress: string[];
   smartQuestions: string[];
   interviewPrep: string[];
+  /** Pages we actually extracted content from — set by the server, empty when the website couldn't be used. */
   sources: string[];
+  /** ISO time the dossier was written (Feature 13). */
+  researchedAt: string;
 };
 
 export type Job = {
@@ -145,6 +148,7 @@ export type JobDetail = Pick<
   | "matched_skills"
   | "missing_skills"
   | "found_at"
+  | "company_research"
 >;
 
 // ---------------------------------------------------------------------------

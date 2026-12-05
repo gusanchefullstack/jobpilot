@@ -106,7 +106,7 @@ export async function getJobsPage(userId: string, query: JobsQuery): Promise<Job
 }
 
 const DETAIL_COLUMNS =
-  "id, title, company, location, salary, job_type, description, source_url, match_score, match_reason, matched_skills, missing_skills, found_at";
+  "id, title, company, location, salary, job_type, description, source_url, match_score, match_reason, matched_skills, missing_skills, found_at, company_research";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
