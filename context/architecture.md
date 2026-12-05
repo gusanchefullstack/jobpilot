@@ -49,7 +49,8 @@
 │   │   └── find-jobs/
 │   │       ├── page.tsx                   → Find Jobs page — search controls + jobs list
 │   │       └── [id]/
-│   │           └── page.tsx               → Individual job details page
+│   │           ├── page.tsx               → Individual job details page (JobDetails in <Suspense>)
+│   │           └── not-found.tsx          → "Job not found" card
 │   └── api/
 │       ├── auth/
 │       │   ├── callback/route.ts          → OAuth callback — exchanges insforge_code, sets session cookies
@@ -102,11 +103,15 @@
 │   │   ├── JobsPagination.tsx             → "Showing x to y of n" + page links
 │   │   └── JobsEmptyState.tsx             → "no-jobs" / "no-matches"
 │   └── job-details/
-│       ├── JobInfo.tsx
-│       ├── MatchScore.tsx
-│       ├── JobDescription.tsx
-│       ├── CompanyResearch.tsx
-│       └── JobActions.tsx
+│       ├── JobDetails.tsx                 → server: requireUser + getJob → sections (notFound if missing) + skeleton
+│       ├── JobHeader.tsx                  → Back to Jobs (list state), title/company, match pill, View Job Post
+│       ├── JobInfoCards.tsx               → salary / location / job type / date found
+│       ├── MatchReasoning.tsx             → GPT match reason (or unscored hint)
+│       ├── SkillsComparison.tsx           → matched vs gap skill badges (scored jobs only)
+│       ├── JobDescription.tsx             → stored Adzuna snippet
+│       ├── CompanyResearch.tsx            → client: empty state + Research Company → POST /api/agent/research
+│       ├── ApplyButton.tsx                → full-width Apply Now (source_url, new tab)
+│       └── styles.ts                      → shared card / icon tile / eyebrow classes
 ├── lib/
 │   ├── insforge-client.ts                 → InsForge browser client instance
 │   ├── insforge-server.ts                 → InsForge server client
@@ -124,7 +129,7 @@
 │   ├── resume-pdf.tsx                     → renderToBuffer + one-page check (server-only)
 │   ├── resume-pdf-tokens.ts               → PDF colours/sizes (documented hex exception)
 │   ├── jobs-query.ts                      → Find Jobs URL state: parse/build ?q&match&sort&page, pagination items (client-safe)
-│   ├── jobs-data.ts                       → getJobsPage(userId, query) — one InsForge query: filter/search/sort/page + count; containsPattern() escaping (server-only)
+│   ├── jobs-data.ts                       → getJobsPage(userId, query) — one InsForge query: filter/search/sort/page + count; containsPattern() escaping; getJob(userId, id) (server-only)
 │   ├── job-display.ts                     → scoreTone(), formatFoundAt() relative dates (client-safe)
 │   ├── find-jobs.ts                       → find request/response zod schemas + discoveryMessage() banner copy (client-safe)
 │   ├── job-match-schema.ts                → zod schema for GPT match output (score clamped, skill lists repaired)

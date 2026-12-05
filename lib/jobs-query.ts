@@ -67,6 +67,13 @@ export function buildJobsHref(query: JobsQuery): string {
   return search ? `${JOBS_PATH}?${search}` : JOBS_PATH;
 }
 
+// Details link that remembers the list state, so "Back to Jobs" returns to it.
+export function buildJobDetailsHref(jobId: string, query: JobsQuery): string {
+  const listHref = buildJobsHref(query);
+  const search = listHref.slice(JOBS_PATH.length); // "" or "?…"
+  return `${JOBS_PATH}/${encodeURIComponent(jobId)}${search}`;
+}
+
 export function hasActiveFilters(query: JobsQuery): boolean {
   return query.q.trim() !== "" || query.match !== "all";
 }
