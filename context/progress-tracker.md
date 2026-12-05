@@ -7,8 +7,8 @@ Update this file after every completed feature. Any AI agent reading this should
 ## Current Status
 
 **Phase:** 5 — Dashboard
-**Last completed:** 14 Dashboard Page — Full UI
-**Next:** 15 Stats Bar — Real Data
+**Last completed:** 15 Stats Bar — Real Data
+**Next:** 16 Recent Activity — Real Data
 
 ---
 
@@ -42,7 +42,7 @@ Update this file after every completed feature. Any AI agent reading this should
 ### Phase 5 — Dashboard
 
 - [x] 14 Dashboard Page — Full UI
-- [ ] 15 Stats Bar — Real Data
+- [x] 15 Stats Bar — Real Data
 - [ ] 16 Recent Activity — Real Data
 - [ ] 17 Analytics Charts — PostHog Data
 
@@ -101,6 +101,10 @@ Update this file after every completed feature. Any AI agent reading this should
 - 2026-12-04 — 13 Degrade, don't fail: no domain / wrong site / browse error / timeout → dossier from job + profile, `sources: []`, a `warning` log. Only a failed synthesis or save is an error (nothing saved). `sources` + `researchedAt` are server-set (GPT's sources ignored); no migration — `researchedAt` lives in the JSON.
 - 2026-12-04 — 13 Stack: `@browserbasehq/stagehand` **4.x** (current), not the v2/v3 API in the old library-docs — `browserbase.launch()` + `Stagehand.create()`, `extract(instruction, schema, { timeout })` → `{ data }`. `package.json` `overrides` shares our zod with Stagehand (it pins its own; two copies break the schema types). Added to `serverExternalPackages`. Link fields must be `z.url()` or Stagehand returns element ids.
 - 2026-12-04 — 13 UI: dossier in the Company Research card (overview, tech stack tags, culture, why this role, **Your edge** accent panel, gaps, smart questions, interview prep, sources). Header shows "Researched {time}" + secondary "Research again" (overwrites); while re-running the old dossier stays with a status line; a failed re-run keeps it. `getJob` now selects `company_research`, parsed with `storedDossierSchema` (invalid → empty state).
+- 2026-12-05 — 15 Stats query (agreed in /architect): one Postgres function, `public.get_dashboard_stats()` (migration `20261205231919_dashboard-stats-function.sql`), instead of SDK count queries + fetching every `match_score` for the average. `SECURITY INVOKER` + `auth.uid()` filter, returns json; `EXECUTE` revoked from public/anon (anon call → 42501). `lib/dashboard-data.ts` calls it via `rpc()` and validates with zod.
+- 2026-12-05 — 15 Definitions: Avg. Match Rate = average over scored jobs only, rounded in SQL, "—" when none. Companies Researched = jobs with a dossier (rows, not distinct companies). Jobs This Week = `found_at` in the last 7 rolling days (UTC); re-found jobs count, since the upsert refreshes `found_at`.
+- 2026-12-05 — 15 Trends dropped: "vs last week" can't be computed honestly (`found_at` resets on re-discovery; `jobs` has no `created_at`). `totalJobsTrend` / `avgMatchRateTrend` and `TrendBadge` removed; each card shows a caption ("All time", "Across scored jobs", "Total researched", "Last 7 days"). Revisit with a `created_at` column or daily snapshots.
+- 2026-12-05 — 15 States: `StatsBar` is async (`requireUser()` + data) inside `<Suspense fallback={<StatsBarSkeleton />}>` (pulse placeholders in the same card shell); a failed read logs and shows a "Couldn't load your stats" card — the rest of the dashboard still renders.
 - 2026-12-04 — 14 Names: the build plan's "Cover Letters Generated" card and "Resume Tailoring Activity" chart were stale — the dashboard uses **Jobs This Week** and **Company Research Activity** (design, Features 15/17, code-standards). Fixed in build-plan §14 and ui-tokens; activity dots are now two kinds: green = jobs found, blue (info) = company researched.
 - 2026-12-04 — 14 Mock data: `lib/mock-dashboard.ts`, typed with `DashboardStats` / `ActivityEntry` / `ChartPoint` (`types/index.ts`) so 15 (stats), 16 (activity) and 17 (PostHog series) replace one export each. Activity `timeLabel` is a server-computed string; trends are week-over-week percent or null (null → caption instead of badge).
 - 2026-12-04 — 14 Banner: real data — `ProfileBanner` (server, `<Suspense fallback={null}>`) reuses `getProfile()` + `getProfileCompletion()`; hidden at 100% and on a read error (logged). Slimmer than the Profile page's `CompletionIndicator`: "Your profile is X% complete" + "Complete your profile" link.

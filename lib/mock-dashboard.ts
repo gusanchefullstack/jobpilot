@@ -1,17 +1,9 @@
-import type { ActivityEntry, ChartPoint, DashboardStats } from "@/types";
+import type { ActivityEntry, ChartPoint } from "@/types";
 
 // Mock dashboard data (Feature 14). Each export is replaced by a real source:
-// stats → Feature 15 (DB), activity → Feature 16 (DB), chart series → Feature 17 (PostHog).
+// stats → Feature 15 (DB, done: lib/dashboard-data.ts), activity → Feature 16 (DB),
+// chart series → Feature 17 (PostHog).
 // Values follow context/designs/dashboard.png.
-
-export const MOCK_DASHBOARD_STATS: DashboardStats = {
-  totalJobs: 284,
-  avgMatchRate: 82,
-  companiesResearched: 35,
-  jobsThisWeek: 28,
-  totalJobsTrend: 12,
-  avgMatchRateTrend: 3,
-};
 
 export const MOCK_RECENT_ACTIVITY: ActivityEntry[] = [
   { id: "a1", kind: "jobs_found", title: "Found 8 jobs for Frontend Engineer", timeLabel: "10 mins ago" },

@@ -177,6 +177,7 @@ const { error } = await insforge.database
 - Never splice user text into `.or()` / `.ilike()` raw — use `containsPattern()` (`lib/jobs-data.ts`): LIKE-escape `\ % _`, drop `*`, double-quote with `\` and `"` escaped
 - Paged lists: `.select(cols, { count: "exact" }).range(from, to)`; a range past the last row errors with `PGRST103` (not an empty list) — handle it. Counts only: `{ count: "exact", head: true }`
 - `null` scores: Postgres sorts NULL first on DESC — pass `nullsFirst: false`
+- Aggregates (AVG, several COUNTs in one go): don't fetch rows to compute in Node — write a `public` function in a migration and call `insforge.database.rpc("name")` (no args → omit the second parameter). Pattern (`get_dashboard_stats`, Feature 15): `LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, public, pg_temp`, `WHERE user_id = (SELECT auth.uid())`, return `json_build_object(...)` so `data` is one plain object (cast `avg` to int — `numeric` can arrive as a string), then `REVOKE ALL ... FROM PUBLIC, anon` + `GRANT EXECUTE ... TO authenticated`. Validate `data` with zod.
 
 ---
 

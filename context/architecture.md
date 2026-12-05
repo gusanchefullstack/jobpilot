@@ -85,7 +85,7 @@
 │   │   └── Features.tsx
 │   ├── dashboard/
 │   │   ├── ProfileBanner.tsx              → server: requireUser + saved profile completion → banner (hidden at 100% / on read error)
-│   │   ├── StatsBar.tsx                   → four stat cards (trend badge or caption) from DashboardStats
+│   │   ├── StatsBar.tsx                   → async: requireUser + getDashboardStats() → four stat cards (caption each), error card; StatsBarSkeleton fallback
 │   │   ├── RecentActivity.tsx             → timeline of ActivityEntry (green jobs found / blue researched) + empty state
 │   │   ├── ChartCard.tsx                  → titled card, fixed chart height, "No data yet" state; hasChartData()
 │   │   ├── AnalyticsCharts.tsx            → client recharts: research bars, jobs-over-time area, score bars (render after mount)
@@ -137,7 +137,8 @@
 │   ├── job-display.ts                     → scoreTone(), formatFoundAt() relative dates (client-safe)
 │   ├── find-jobs.ts                       → find request/response zod schemas + discoveryMessage() banner copy (client-safe)
 │   ├── job-match-schema.ts                → zod schema for GPT match output (score clamped, skill lists repaired)
-│   ├── mock-dashboard.ts                  → mock stats / activity / chart series (Feature 14; replaced by 15–17)
+│   ├── dashboard-data.ts                  → getDashboardStats() — rpc get_dashboard_stats, zod-validated (server-only)
+│   ├── mock-dashboard.ts                  → mock activity / chart series (Feature 14; replaced by 16–17)
 │   ├── utils.ts                           → MATCH_THRESHOLD (70) + shared helpers
 │   ├── browserbase.ts                     → Stagehand v4: launchResearchBrowser() (Browserbase, 120s api_timeout) + createStagehand() (server-only)
 │   ├── research-schema.ts                 → zod: Stagehand extract shapes, domain lookup, dossier (lenient), stored dossier, research API contract
@@ -239,6 +240,14 @@ Source of truth: `migrations/` (applied with `npx -y @insforge/cli db migrations
 | `agent_runs` | select, insert, update       |
 | `jobs`       | select, insert, update, delete |
 | `agent_logs` | select, insert (append-only) |
+
+**Functions** (called with `insforge.database.rpc()`; `SECURITY INVOKER`, so RLS still applies, plus an explicit `auth.uid()` filter; `EXECUTE` for `authenticated` only):
+
+| Function                | Returns                                                                                   |
+| ----------------------- | ----------------------------------------------------------------------------------------- |
+| `get_dashboard_stats()` | json `{ total_jobs, avg_match_rate (int, null if none scored), companies_researched, jobs_this_week }` — Feature 15 |
+
+`jobs.found_at` is "last seen by a search": re-discovery upserts refresh it, so "jobs this week" includes re-found jobs, and past totals can't be rebuilt from it (no `created_at` on `jobs`).
 
 ### `profiles`
 
@@ -441,6 +450,6 @@ Rules the AI agent must never violate:
 - Every Stagehand action is wrapped in try/catch. Failures are logged to agent_logs, never thrown to crash the run.
 - Company research always returns a dossier when the browser side fails — GPT-4o synthesizes from the job posting and profile alone. Only a failed synthesis (or missing keys) is an error, and then nothing is saved.
 - Browserbase sessions are always closed (stagehand.close() + browser.close() in finally) — never leave sessions open.
-- Always scope InsForge queries to the current user_id — never query without a user filter.
+- Always scope InsForge queries to the current user_id — never query without a user filter. Database functions filter on `auth.uid()` (they run as the caller) and are granted to `authenticated` only.
 - Adzuna API always includes category=it-jobs — never search without this filter.
 - jobs.source is always 'search' or 'url' — never any other value.

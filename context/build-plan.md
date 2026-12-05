@@ -414,6 +414,8 @@ Wire four stat cards to real InsForge DB data for current user.
 - Companies Researched — COUNT of jobs where company_research IS NOT NULL and user_id = current user
 - Jobs This Week — COUNT of jobs found in last 7 days
 
+All four come from one Postgres function, `get_dashboard_stats()`, called via `rpc()`. The Feature 14 trend badges are dropped: `found_at` resets on re-discovery, so past totals can't be rebuilt. Each card shows a caption instead.
+
 ---
 
 ### 16 Recent Activity — Real Data
