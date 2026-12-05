@@ -1,67 +1,68 @@
-# Memory — Features 10–12 (built, PRs #8, #9, #10 open)
+# Memory — Feature 13, Company Research Agent (built, PR #11 open)
 
 Last updated: 2026-12-04
 
 ## What was built
 
-- **Feature 10, Adzuna discovery** (`feature/10-adzuna-discovery`, PR #8): Find Jobs searches Adzuna, scores each job with GPT-4o, upserts the jobs and logs the run.
-- **Feature 11, filter/sort/pagination in the database** (`feature/11-filter-sort-pagination`, PR #9): `getJobsPage()` runs a single InsForge query, and `containsPattern()` escapes the search text.
-- **Feature 12, job details page** (`feature/12-job-details-ui`, commit `2bc57fd`, PR #10):
-  - `app/(app)/find-jobs/[id]/page.tsx` and `not-found.tsx`.
-  - `components/job-details/`: `JobDetails` (server data + skeleton), `JobHeader`, `JobInfoCards`, `MatchReasoning`, `SkillsComparison`, `JobDescription`, `CompanyResearch` (client), `ApplyButton`, `styles.ts`.
-  - `getJob(userId, id)` in `lib/jobs-data.ts`.
-  - `buildJobDetailsHref()` in `lib/jobs-query.ts`.
-  - `JOB_TYPE_LABELS` in `lib/job-display.ts`.
-  - The `JobDetail` type.
-  - `JobsTable` rows now carry the list state in their links.
-- **Context docs** updated for all three features: `progress-tracker.md` (Last = 12, Next = 13), `architecture.md`, and `ui-registry.md` (job details patterns added via `/imprint`).
+- **Feature 13, Company Research Agent** (`feature/13-company-research`, commit `5b9b053`, PR #11, base `feature/12-job-details-ui`):
+  - `app/api/agent/research/route.ts`: POST `{ jobId }`. Responses: 401, 400, 404, 422 (profile incomplete), 503 (Browserbase not configured), 500, or 200 `{ success, data: { researchedAt } }`. Synchronous: the route waits for the whole run.
+  - `agent/research.ts`, `researchCompany()`:
+    - finds the website (Adzuna redirect → GPT-4o domain guess → guess from the name);
+    - browses the homepage plus up to 3 same-domain sub-pages in one Browserbase session;
+    - has GPT-4o write the dossier and saves it to `jobs.company_research`;
+    - logs to `agent_logs` (`run_id: null`) and sends the PostHog event `company_researched`.
+  - `lib/browserbase.ts` (server-only): launches the browser and creates Stagehand.
+  - `lib/research-schema.ts`: zod schemas for extraction, the dossier, the stored dossier (adds `sources`, `researchedAt`) and the request/response.
+  - `components/job-details/CompanyResearch.tsx`: dossier view, "Research again", and a fallback note when no website was used.
+  - `JobDetails.tsx` parses the stored dossier with `storedDossierSchema`.
+  - `getJob()` now selects `company_research`.
+  - `types/index.ts`: `CompanyResearch.researchedAt`, and `JobDetail` includes `company_research`.
+  - `next.config.ts`: `serverExternalPackages` includes `@browserbasehq/stagehand`.
+  - `package.json`: Stagehand ^4.5.0, plus `overrides` so Stagehand uses the project's zod.
+- **Context docs updated:**
+  - `progress-tracker.md`: Last = 13, Next = 14, Phase 5.
+  - `architecture.md`.
+  - `library-docs.md`: Stagehand v4 section rewritten; Company Research Pattern.
+  - `ui-registry.md`: dossier view, via `/imprint`.
 
 ## Decisions made
 
-- **PR stack:** #7 (Feature 09) → #8 → #9 → #10. Each PR's base is the previous feature branch, and #7's base is `main`. Merge them in order and switch the next PR's base after each merge.
-- **Feature 12, Research Company button:** already a client component that POSTs `{ jobId }` to `/api/agent/research`, with pending and error states and `router.refresh()` on success. A 404 or 503 shows "Company research isn't available yet." So Feature 13 only needs to:
-  - add the route;
-  - add `company_research` to the `getJob` select;
-  - add the 9-field dossier view inside the `CompanyResearch` card.
-- **Feature 12, unscored jobs:** "Not scored" pill, re-score hint, skills card hidden. A scored job with an empty skill list shows "None".
-- **Feature 12, Back to Jobs:** row links carry `?q&match&sort&page`, and the details page rebuilds the back link through `parseJobsQuery()` → `buildJobsHref()`.
-- **Feature 12, description:** the Adzuna snippet is shown as-is. No responsibilities or requirements sections are built.
-- **Feature 12, gap-skill badges:** follow the design's `bg-accent-muted text-accent`, not the "red" in project-overview.
-- **Feature 12, not-found status:** `notFound()` inside `<Suspense>` still returns status 200 (documented Next behaviour); accepted.
-- **Features 10 and 11:** the decisions are recorded in the `progress-tracker.md` Decisions section.
+- **PR stack:** #7 (Feature 09, base `main`) → #8 → #9 → #10 → #11. Merge them in order, switching each next PR's base after each merge.
+- **Finding the website:** Adzuna redirects are unreliable (403 or Adzuna's own page), so a GPT-4o domain lookup is the main path. The user approved this.
+- **Site check:** the homepage extraction returns `matchesCompany`. If it's false or the page is empty, skip browsing and write the dossier from the job posting and the profile only. Then `sources` is empty and the card says so.
+- **Synchronous research:** no background job; a run takes about 20–45s.
+- **Re-runs:** "Research again" overwrites the dossier and stamps `researchedAt`. A failed re-run keeps the old dossier.
+- **Tech stack:** must come only from the research or the job posting, never from the candidate's skills (a prompt rule).
 
 ## Problems solved
 
-- **Testing an unscored job:** back up the scoring columns via `insforge db query --json` into the scratchpad, null `match_score` and `match_reason`, then restore with dollar-quoted SQL.
-- **Browser tools:** Chrome can't be resized below 570px, so 375px can't be tested. Claude-in-Chrome blocks JavaScript output that looks like a query string; replace `?&=` with spaces before returning it.
+- **Stagehand version:** it is 4.5, not v3; read the API from the package types.
+  - `Stagehand.create({ browser, model, logging })` after `browserbase.launch({ apiKey, projectId, api_timeout })`.
+  - `page.goto` takes `timeout`, not `timeoutMs`.
+  - Session length is set with `api_timeout`; `timeout` isn't accepted.
+  - Close both `stagehand` and `browser`.
+- **Element IDs instead of URLs:** Stagehand returns element IDs for link fields unless they are declared `z.url()`. Links must also match `^(https?://|/)`.
+- **zod type conflicts:** Stagehand's nested zod copy caused TS errors; fixed with npm `overrides` (`"zod": "$zod"`).
+- **Sign-in:** when the dev session expires, ask the user to sign in; never sign in on their behalf.
 
 ## Current state
 
-- Everything is committed and pushed; only this `memory.md` is uncommitted until it's committed.
-- **Feature 12 verified in the browser against live data:**
-  - scored and unscored jobs;
-  - "—" and "None" fallbacks;
-  - not-found for a malformed id and an unknown id;
-  - the Research button's error state;
-  - Back to Jobs restoring the list state;
-  - stacking at 570px;
-  - no console errors; `tsc`, `eslint` and the production build all pass.
-- **Not tested live:**
-  - the "no jobs yet" empty state;
-  - the Feature 10 path where Adzuna is down;
-  - a real 375px width.
-- **Test data:** the dev account has 50 jobs; all test edits were restored.
+- Everything is committed and pushed. Only this `memory.md` is uncommitted until it's committed.
+- **Verified live:**
+  - Capital One: dossier from 4 real pages in about 43s.
+  - Obscure company: fallback dossier in about 11s.
+  - "Research again" keeps the old dossier visible, then replaces it.
+  - 503, 404 and 400 responses.
+  - `agent_logs` entries and PostHog events.
+  - `tsc`, `eslint` and the build pass.
+- **Not tested:** a timeout mid-browse, the 422 from this route, a site that blocks the browser.
 
 ## Next session starts with
 
-1. Check whether PRs #7–#10 have merged, and switch each next PR's base to `main` as earlier ones merge.
-2. Run `/architect feature 13` (Company Research Agent). Read `context/build-plan.md` "Feature 13 — Company Research Agent (Updated)" and "Job Details UI — Company Research Card (Updated)", and `context/library-docs.md` for Browserbase/Stagehand. The agent:
-   - follows the Adzuna redirect to find the company domain;
-   - extracts the homepage and up to 3 sub-pages with Stagehand in a single Browserbase session;
-   - synthesises a dossier with GPT-4o and saves it to `jobs.company_research`;
-   - emits the PostHog event `company_researched`.
+1. Check whether PRs #7–#11 have merged, and switch each next PR's base to `main` as earlier ones merge.
+2. Read `context/build-plan.md` for Feature 14 and run `/architect feature 14`. Create its branch from `feature/13-company-research` unless the stack has merged.
 
 ## Open questions
 
+- Should the untested Feature 13 paths (timeout mid-browse, blocked site) get a deliberate test?
 - Should the Feature 10 path where Adzuna is down and the run fails get a deliberate test?
-- For Feature 13: are the Browserbase and Stagehand keys and packages already set up in `.env.local` and `package.json`? Check before planning.
