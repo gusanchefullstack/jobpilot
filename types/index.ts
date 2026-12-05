@@ -180,3 +180,35 @@ export type ProfileFieldUpdater = <K extends keyof ProfileFormData>(
   key: K,
   value: ProfileFormData[K],
 ) => void;
+
+// ---------------------------------------------------------------------------
+// Dashboard (Feature 14 renders mock data; Features 15–17 fill these from the DB / PostHog)
+// ---------------------------------------------------------------------------
+
+export type DashboardStats = {
+  totalJobs: number;
+  /** Average match_score across scored jobs; null when nothing is scored yet. */
+  avgMatchRate: number | null;
+  companiesResearched: number;
+  jobsThisWeek: number;
+  /** Week-over-week change in percent; null when there's no previous week to compare. */
+  totalJobsTrend: number | null;
+  avgMatchRateTrend: number | null;
+};
+
+export type ActivityKind = "jobs_found" | "company_researched";
+
+export type ActivityEntry = {
+  id: string;
+  kind: ActivityKind;
+  /** "Found 8 jobs for Frontend Engineer" · "Researched Stripe" */
+  title: string;
+  /** "10 mins ago" — computed on the server. */
+  timeLabel: string;
+};
+
+/** One bar or point: a weekday ("Mon") or a score range ("80-90%"). */
+export type ChartPoint = {
+  label: string;
+  value: number;
+};

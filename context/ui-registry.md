@@ -33,10 +33,10 @@ After building any component — update this file with the component name, file 
 
 - `header`: `w-full border-b border-border bg-surface`
 - Inner: `mx-auto grid h-16 max-w-360 grid-cols-[1fr_auto_1fr] items-center px-6 lg:px-20`
-- Links: `text-sm font-medium text-text-dark hover:text-accent` (hidden below `md`)
+- Links (`components/layout/NavLinks.tsx`, client): `inline-flex items-center gap-2 text-sm font-medium hover:text-accent` + lucide icon `size-4` (`LayoutGrid` / `Search` / `User`); inactive `text-text-dark`, active `text-accent` + `aria-current="page"` (hidden below `md`).
 - "Start for free": `rounded-md bg-text-slate px-4 py-2.5 text-sm font-medium text-accent-foreground shadow-sm hover:bg-overlay-dark`
 - Sign out (app variant): `inline-flex items-center gap-2 rounded-md border border-border bg-surface px-4 py-2 text-sm font-medium text-text-primary shadow-sm hover:bg-surface-secondary` + lucide `LogOut` (`size-4`)
-- No active state yet — add it with the dashboard design in Feature 14.
+- Active state = colour change only (ui-rules; the design's underline is not used). A link is active on its path and any sub-path (`/find-jobs/[id]` → Find Jobs). `NavLinks` uses `usePathname`, so Navbar renders it in `<Suspense fallback={<NavLinkList pathname={null} />}>` — the fallback is the same list with nothing active.
 
 ### Footer — `components/layout/Footer.tsx`
 
@@ -91,10 +91,6 @@ After building any component — update this file with the component name, file 
 ### App shell — `app/(app)/layout.tsx`
 
 - `flex flex-1 flex-col bg-background` + `<Navbar variant="app" />` + `main` `mx-auto w-full max-w-360 flex-1 p-6 md:p-8`.
-
-### PagePlaceholder — `components/layout/PagePlaceholder.tsx`
-
-- Temporary protected-page stub: card `rounded-xl border border-border bg-surface p-6 shadow-sm`, title `text-base font-semibold text-text-primary`, `requireUser()` inside `<Suspense>`. Replace per page when its feature is built.
 
 ### Profile page — `app/(app)/profile/page.tsx`
 
@@ -270,3 +266,29 @@ Last updated: 2026-12-04 (Feature 13)
 - Empty lists hide their section; the two paragraphs (overview, why this role) are always present.
 - Re-run state: the existing content stays; a `role="status"` line (`text-sm text-text-muted` + spinner) sits above it. Action button switches primary → secondary once content exists.
 - Sources footer: links show `host/path` with `ExternalLink size-3`; no sources → one muted sentence saying what the content is based on.
+
+### Dashboard page — `app/(app)/dashboard/page.tsx` + `components/dashboard/`
+
+File: `components/dashboard/` (StatsBar, RecentActivity, ChartCard, AnalyticsCharts, ProfileBanner, styles.ts)
+Last updated: 2026-12-04
+
+| Property         | Class |
+| ---------------- | ----- |
+| Background       | cards `bg-surface` (`dashboardCardClassName`); page `bg-background` from the app shell |
+| Border           | `border border-border`; banner `border-error/30` |
+| Border radius    | cards `rounded-2xl`; trend badge `rounded-sm`; dots `rounded-full` |
+| Text — primary   | card titles `text-base font-semibold text-text-primary` (`dashboardCardTitleClassName`); stat value `text-3xl font-semibold text-text-primary`; activity title `text-sm font-medium text-text-primary` |
+| Text — secondary | stat label `text-sm font-medium text-text-secondary`; captions / timestamps / "vs last week" `text-xs text-text-muted` |
+| Spacing          | page `flex-col gap-6`, grids `gap-6`; cards `p-6`; label → value `mt-2`, value → footer `mt-3`; title → chart `mt-6`; activity items `pb-6`, dot → text `gap-4` |
+| Hover state      | chart tooltip cursor `var(--color-surface-secondary)` (bars) / `var(--color-border)` line (area); empty-state link `hover:underline` |
+| Shadow           | `shadow-sm` on every card |
+| Accent usage     | trend badge `bg-success-lightest text-success-darker` (negative `bg-error/10 text-error`); banner CTA = In-app primary + `ArrowRight size-4` |
+
+**Pattern notes:**
+
+- Layout: stats `grid sm:grid-cols-2 xl:grid-cols-4`; row 2 `lg:grid-cols-2` (Recent Activity · Company Research Activity); row 3 `lg:grid-cols-5` with `lg:col-span-3` (Jobs Found Over Time) + `lg:col-span-2` (Match Score Distribution).
+- Stat card is a `dl` cell: `dt` label, `dd` value, `dd` footer (`min-h-5`). Footer is a trend badge + "vs last week" when there's a trend, otherwise a caption ("Total researched", "New this week").
+- Recent Activity card: title row `border-b border-border px-6 py-5`, list `p-6`. Dot = 16px ring `size-4 rounded-full border-2 border-surface` with an 8px `size-2` dot. Jobs found: `bg-success-light` / `bg-success-alt`. Company researched: `bg-info-light` / `bg-info`. Connector `w-px bg-border` between items. Empty: muted sentence + "Find jobs" accent link.
+- ChartCard: title + a fixed-height chart area (`h-72` default, `h-80` beside Recent Activity) so client charts never shift the layout. Empty state: `BarChart3 size-6 text-text-muted` + "No data yet".
+- Chart styling: colours are token vars (`var(--color-info)` research bars, `var(--color-success)` score bars, `var(--color-accent)` area with 20%→0 gradient, 3px stroke). Grid is horizontal only, `var(--color-border)` dashed `4 4`. Axes have no lines, ticks `12px var(--color-chart-axis)`. Bars `radius [4,4,0,0]`, `maxBarSize 40`. Tooltip uses a surface background, a border-colour 1px border, 8px radius and 12px text.
+- Profile banner (dashboard variant): `rounded-2xl border border-error/30 bg-surface p-6 shadow-sm`, `CircleAlert size-5 text-error` + "Your profile is X% complete", `text-sm text-text-secondary` sentence, CTA on the right. Lighter than the Profile page's `CompletionIndicator` (no missing-field chips or ring).

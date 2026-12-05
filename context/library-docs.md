@@ -632,3 +632,15 @@ try {
 - The resume is read from storage by `profiles.resume_pdf_key` with the user's JWT (`storage.from("resumes").download(key)` → Blob) — never re-uploaded through the route
 - Always handle parse errors — some PDFs are image-based and return empty text
 - If the trimmed text is under ~100 characters — return error to user: "Could not extract text from this PDF. Please try a different file." (no GPT call)
+
+---
+
+## Recharts (v3) — Dashboard Charts
+
+Installed: `recharts` ^3.11 (Feature 14). Charts live in `components/dashboard/AnalyticsCharts.tsx` (client).
+
+- Size with the chart-level `responsive` prop (3.3+) and `style={{ width: "100%", height: "100%" }}` inside a parent with a fixed height (`ChartCard` → `h-72` / `h-80`). Don't add `ResponsiveContainer`.
+- Render only after mount (`useIsClient()` in AnalyticsCharts). Recharts calls `Math.random()` while rendering; with Cache Components that blocks the prerender ("unstable value Math.random() in a Client Component").
+- Colours: pass token CSS variables as strings — `fill="var(--color-info)"`, `stroke="var(--color-accent)"`, axis ticks `var(--color-chart-axis)`, grid `var(--color-border)` dashed `4 4`. Gradient stops use `style={{ stopColor: "var(--color-accent)" }}`. Never hex.
+- Data shape: `ChartPoint[]` (`{ label, value }`), `dataKey="label"` on XAxis and `dataKey="value"` on the series. Feature 17 passes PostHog series in the same shape; show the card's empty state with `hasChartData()`.
+- Tooltip: `contentStyle` / `labelStyle` / `itemStyle` with token vars; `formatter={(value) => [value, "Jobs"]}` names the series.

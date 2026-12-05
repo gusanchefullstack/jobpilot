@@ -7,8 +7,8 @@ Update this file after every completed feature. Any AI agent reading this should
 ## Current Status
 
 **Phase:** 5 — Dashboard
-**Last completed:** 13 Company Research Agent
-**Next:** 14 Dashboard Page — Full UI
+**Last completed:** 14 Dashboard Page — Full UI
+**Next:** 15 Stats Bar — Real Data
 
 ---
 
@@ -41,7 +41,7 @@ Update this file after every completed feature. Any AI agent reading this should
 
 ### Phase 5 — Dashboard
 
-- [ ] 14 Dashboard Page — Full UI
+- [x] 14 Dashboard Page — Full UI
 - [ ] 15 Stats Bar — Real Data
 - [ ] 16 Recent Activity — Real Data
 - [ ] 17 Analytics Charts — PostHog Data
@@ -101,6 +101,11 @@ Update this file after every completed feature. Any AI agent reading this should
 - 2026-12-04 — 13 Degrade, don't fail: no domain / wrong site / browse error / timeout → dossier from job + profile, `sources: []`, a `warning` log. Only a failed synthesis or save is an error (nothing saved). `sources` + `researchedAt` are server-set (GPT's sources ignored); no migration — `researchedAt` lives in the JSON.
 - 2026-12-04 — 13 Stack: `@browserbasehq/stagehand` **4.x** (current), not the v2/v3 API in the old library-docs — `browserbase.launch()` + `Stagehand.create()`, `extract(instruction, schema, { timeout })` → `{ data }`. `package.json` `overrides` shares our zod with Stagehand (it pins its own; two copies break the schema types). Added to `serverExternalPackages`. Link fields must be `z.url()` or Stagehand returns element ids.
 - 2026-12-04 — 13 UI: dossier in the Company Research card (overview, tech stack tags, culture, why this role, **Your edge** accent panel, gaps, smart questions, interview prep, sources). Header shows "Researched {time}" + secondary "Research again" (overwrites); while re-running the old dossier stays with a status line; a failed re-run keeps it. `getJob` now selects `company_research`, parsed with `storedDossierSchema` (invalid → empty state).
+- 2026-12-04 — 14 Names: the build plan's "Cover Letters Generated" card and "Resume Tailoring Activity" chart were stale — the dashboard uses **Jobs This Week** and **Company Research Activity** (design, Features 15/17, code-standards). Fixed in build-plan §14 and ui-tokens; activity dots are now two kinds: green = jobs found, blue (info) = company researched.
+- 2026-12-04 — 14 Mock data: `lib/mock-dashboard.ts`, typed with `DashboardStats` / `ActivityEntry` / `ChartPoint` (`types/index.ts`) so 15 (stats), 16 (activity) and 17 (PostHog series) replace one export each. Activity `timeLabel` is a server-computed string; trends are week-over-week percent or null (null → caption instead of badge).
+- 2026-12-04 — 14 Banner: real data — `ProfileBanner` (server, `<Suspense fallback={null}>`) reuses `getProfile()` + `getProfileCompletion()`; hidden at 100% and on a read error (logged). Slimmer than the Profile page's `CompletionIndicator`: "Your profile is X% complete" + "Complete your profile" link.
+- 2026-12-04 — 14 Charts: `recharts` 3.11 added to the approved list. Uses the chart-level `responsive` prop (3.3+) inside a fixed-height `ChartCard`, not `ResponsiveContainer`. Recharts calls `Math.random()` during render, which Cache Components flags as blocking the prerender — charts render only after mount (`useSyncExternalStore` client check). Colours are `var(--color-…)` token strings; the area gradient uses stop `style`.
+- 2026-12-04 — 14 Navbar: active link via client `NavLinks` (`usePathname`, `aria-current`), icons per design, colour change only (ui-rules: no underline, though the design draws one). `usePathname` suspends on `/find-jobs/[id]`, so it sits in `<Suspense>` with the plain link list as fallback. `PagePlaceholder` deleted (no pages left using it).
 - 2026-12-04 — 12 Details (agreed in /architect): `/find-jobs/[id]` reads `getJob(userId, id)` (`lib/jobs-data.ts`, `JobDetail` columns, `.maybeSingle()`, malformed uuid → null without querying) inside `<Suspense>`; no job → `notFound()` (route `not-found.tsx`; inside Suspense the status stays 200 per Next docs — fine for a signed-in page). Description = the stored Adzuna snippet as-is (no responsibilities/requirements sections). View Job Post + Apply Now both open `source_url`; hidden if null.
 - 2026-12-04 — 12 States: match pill coloured by `scoreTone()` (80/60); unscored → "Not scored" pill, re-score hint in AI Match Reasoning, Skills card hidden; scored with an empty list → "None". Gap-skill badges follow the design (accent-muted), not the "red tags" in project-overview.
 - 2026-12-04 — 12 Back link: `JobsTable` rows link via `buildJobDetailsHref(id, query)` (list state incl. the clamped page); the details page runs its searchParams through `parseJobsQuery()` → `buildJobsHref()`, so Back to Jobs restores filters/sort/page and can only point at `/find-jobs`.

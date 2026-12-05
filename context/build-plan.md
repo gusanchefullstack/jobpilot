@@ -394,12 +394,12 @@ The Company Research card on the job details page must render all 9 fields:
 Build the complete dashboard UI with mock data.
 **UI:**
 
-- Four stat cards: Total Jobs Found, Avg. Match Rate, Companies Researched, Cover Letters Generated — all showing mock numbers with trend indicators
+- Four stat cards: Total Jobs Found, Avg. Match Rate, Companies Researched, Jobs This Week — all showing mock numbers; the first two show a week-over-week trend badge, the other two a caption
 - Recent Activity card — list of 5 activity entries with colored dots and timestamps
-- Resume Tailoring Activity — bar chart (mock data, days of week)
+- Company Research Activity — bar chart (mock data, days of week)
 - Jobs Found Over Time — line chart (mock data, days of week)
 - Match Score Distribution — bar chart (mock data, score ranges 50-60%, 60-70%, 70-80%, 80-90%, 90-100%)
-- Incomplete profile banner at top if profile not complete
+- Incomplete profile banner at top if profile not complete (real data — saved profile completion)
 
 ---
 
