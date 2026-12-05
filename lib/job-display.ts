@@ -1,5 +1,7 @@
 // Display helpers for job rows — client-safe, no data access.
 
+import type { JobType } from "@/types";
+
 export type ScoreTone = "strong" | "good" | "weak";
 
 // ui-rules → Match Score Bar: 80–100 green, 60–79 blue, below 60 orange.
@@ -9,6 +11,12 @@ export function scoreTone(score: number): ScoreTone {
   if (score >= 60) return "good";
   return "weak";
 }
+
+export const JOB_TYPE_LABELS: Record<JobType, string> = {
+  fulltime: "Full-time",
+  parttime: "Part-time",
+  contract: "Contract",
+};
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;

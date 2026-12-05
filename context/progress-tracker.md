@@ -7,8 +7,8 @@ Update this file after every completed feature. Any AI agent reading this should
 ## Current Status
 
 **Phase:** 4 — Job Details Page
-**Last completed:** 11 Filter + Sort + Pagination
-**Next:** 12 Job Details Page — Full UI
+**Last completed:** 12 Job Details Page — Full UI
+**Next:** 13 Company Research Agent
 
 ---
 
@@ -36,7 +36,7 @@ Update this file after every completed feature. Any AI agent reading this should
 
 ### Phase 4 — Job Details Page
 
-- [ ] 12 Job Details Page — Full UI
+- [x] 12 Job Details Page — Full UI
 - [ ] 13 Company Research Agent
 
 ### Phase 5 — Dashboard
@@ -96,6 +96,10 @@ Update this file after every completed feature. Any AI agent reading this should
 - 2026-12-04 — 10 PostHog: `posthog-node` installed; `lib/posthog-server.ts` (`NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`). Route fires `job_search_started`; the agent fires `job_found` per saved job (`matchScore` may be null); both `shutdown()` before returning.
 - 2026-12-04 — 11 Query (agreed in /architect): `getJobsPage(userId, query)` filters, sorts and pages in InsForge — one query on the normal path (`count: "exact"` + `.range()`), 20 rows per page. High/Low = `gte`/`lt` `MATCH_THRESHOLD` (unscored only in All). Score sort = `match_score` desc `nullsFirst: false`, then `found_at` desc; every sort ends with `id` asc so pages are stable. The 1000-row in-memory pass is gone.
 - 2026-12-04 — 11 Search: case-insensitive "contains" on company OR title via `.or("company.ilike.…,title.ilike.…")`, no migration. `containsPattern()` escapes for LIKE (`\`, `%`, `_` literal), drops `*` (PostgREST's wildcard, not escapable), then double-quotes the value with `\` and `"` escaped so `,` `.` `:` `()` can't break the `or=` list. Unindexed — fine at per-user scale.
+- 2026-12-04 — 12 Details (agreed in /architect): `/find-jobs/[id]` reads `getJob(userId, id)` (`lib/jobs-data.ts`, `JobDetail` columns, `.maybeSingle()`, malformed uuid → null without querying) inside `<Suspense>`; no job → `notFound()` (route `not-found.tsx`; inside Suspense the status stays 200 per Next docs — fine for a signed-in page). Description = the stored Adzuna snippet as-is (no responsibilities/requirements sections). View Job Post + Apply Now both open `source_url`; hidden if null.
+- 2026-12-04 — 12 States: match pill coloured by `scoreTone()` (80/60); unscored → "Not scored" pill, re-score hint in AI Match Reasoning, Skills card hidden; scored with an empty list → "None". Gap-skill badges follow the design (accent-muted), not the "red tags" in project-overview.
+- 2026-12-04 — 12 Back link: `JobsTable` rows link via `buildJobDetailsHref(id, query)` (list state incl. the clamped page); the details page runs its searchParams through `parseJobsQuery()` → `buildJobsHref()`, so Back to Jobs restores filters/sort/page and can only point at `/find-jobs`.
+- 2026-12-04 — 12 Research button: `CompanyResearch` (client) already POSTs `{ jobId }` to `/api/agent/research` with pending/error states and `router.refresh()` on success; 404/503 → "Company research isn't available yet." Feature 13 adds the route + the 9-field dossier view (and `company_research` to the `getJob` select).
 - 2026-12-04 — 11 Counts/clamp: a page past the end gets PostgREST `PGRST103`; caught → head count → last page fetched, URL unchanged (same quiet clamp as 09). The unfiltered count (empty-state choice) runs only when the filtered result is empty and a filter is active.
 ---
 
@@ -126,3 +130,4 @@ _Add notes here as the build progresses — workarounds, patterns, anything that
 - 10: verified in the browser against the live APIs — "Frontend Engineer" in New York (10 jobs, 7 strong), Remote (10/10), London (10/7, £ salaries), New York again (dedupe: 30 rows / 30 unique `adzuna_id` after 4 runs; repeat re-scored 7 → 5 strong — normal GPT variance); table refreshes under the banner; 4 `agent_runs` `completed` with `jobs_found` 10; 8 `agent_logs` rows; 422 banner + profile link (by temporarily forcing the check — reverted) and no run created; no console errors. Unscored path forced (temporary `max_completion_tokens: 5`, reverted): "Backend Engineer" in "Toronto, ON" (ca) → "Found 10 jobs — none are strong matches yet.", 10 null scores sorted last, 10 `warning` logs with `job_id`, run `completed`; re-running re-scored all 10 (6 strong). PostHog received exactly 4 `job_search_started` + 40 `job_found` for the first four runs. **Not exercised:** the Adzuna-down / failed-run path.
 - 10: Adzuna titles can carry leading spaces — `discoverJobs()` trims title and company before saving.
 - 11: verified against live data (51 jobs incl. a temporary `ZZTEST a,b (c) "q" 50%_off back\slash C++` row, deleted afterwards): All/High/Low = 51/34/17 matching SQL; Match Score, Newest and Oldest orders identical to SQL `ORDER BY` across all 3 pages, unscored last (and excluded from Low → 16); `?page=9` → "41–51 of 51"; `?match=low&page=9` → page 1; searches `a,b`, `(c)`, `"q"`, `_`, `50%_off`, `back\slash`, `\`, `C++`, `ZZTEST CO` each match only the test row, `%` matches only the 2 titles with a literal `%`, `*` = no filter, `C#`/unknown text → no-matches state. No console errors; tsc/eslint/build pass.
+- 12: verified in the browser against live data — scored job (80%, green pill, matched + gap badges), 75% → blue pill, salary/job type null → "—", empty gap list → "None", unscored (score + reason nulled via SQL, then restored from a backup) → "Not scored" + hint + no Skills card, `not-a-uuid` and an unknown uuid → "Job not found", Research Company → pending then "Company research isn't available yet.", High + Newest + page 2 → row → Back to Jobs restored "21 to 34 of 34". Narrowest Chrome window (570px) stacks with no horizontal overflow (375px not reachable). No console errors; tsc/eslint/build pass.

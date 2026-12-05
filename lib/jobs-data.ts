@@ -3,7 +3,7 @@ import "server-only";
 import { createInsforgeServer } from "@/lib/insforge-server";
 import { hasActiveFilters, JOBS_PAGE_SIZE, type JobsQuery } from "@/lib/jobs-query";
 import { MATCH_THRESHOLD } from "@/lib/utils";
-import type { JobListItem } from "@/types";
+import type { JobDetail, JobListItem } from "@/types";
 
 export type JobsPage = {
   jobs: JobListItem[];
@@ -103,4 +103,28 @@ export async function getJobsPage(userId: string, query: JobsQuery): Promise<Job
     page: Math.min(page, Math.max(1, Math.ceil(total / JOBS_PAGE_SIZE))),
     pageCount: Math.max(1, Math.ceil(total / JOBS_PAGE_SIZE)),
   };
+}
+
+const DETAIL_COLUMNS =
+  "id, title, company, location, salary, job_type, description, source_url, match_score, match_reason, matched_skills, missing_skills, found_at";
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// One of the user's jobs, or null when it doesn't exist / isn't theirs / the id is malformed.
+export async function getJob(userId: string, jobId: string): Promise<JobDetail | null> {
+  // Postgres rejects a malformed uuid with an error, not an empty result
+  if (!UUID_PATTERN.test(jobId)) return null;
+
+  const insforge = await createInsforgeServer();
+  const { data, error } = await insforge.database
+    .from("jobs")
+    .select(DETAIL_COLUMNS)
+    .eq("id", jobId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw new Error(`Failed to load job: ${error.message}`);
+
+  // PostgREST rows are untyped; the shape is guaranteed by the select + migration
+  const job: JobDetail | null = data ?? null;
+  return job;
 }
