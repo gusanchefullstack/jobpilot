@@ -205,16 +205,22 @@ const { data, error } = await insforge.storage
 
 ## Adzuna API
 
-**Check first:** Check AGENTS.md for an installed Adzuna skill. If none exists — use this file and the official Adzuna API docs.
+**Check first:** Check AGENTS.md for an installed Adzuna skill. If none exists — use this file and the official Adzuna API docs (https://developer.adzuna.com/docs/search).
+
+Last verified against the Adzuna docs + a live `us` search on 2026-12-04.
+
+**Env vars (`.env.local`, server-only):** `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` (matches Adzuna's `app_key` param — never `ADZUNA_API_KEY`).
 
 ### Job Search
 
 ```typescript
 // lib/adzuna.ts
+export type AdzunaCountry = "us" | "gb" | "au" | "ca";
+
 export async function searchJobs(
   jobTitle: string,
   location: string,
-  country: string = "us",
+  country: AdzunaCountry = "us",
 ): Promise<AdzunaJob[]> {
   const params = new URLSearchParams({
     app_id: process.env.ADZUNA_APP_ID!,
@@ -226,8 +232,8 @@ export async function searchJobs(
   });
 
   // Only add where if location is provided
-  if (location) {
-    params.set("where", location);
+  if (location.trim()) {
+    params.set("where", location.trim());
   }
 
   const response = await fetch(
@@ -235,6 +241,7 @@ export async function searchJobs(
   );
 
   if (!response.ok) {
+    // never include the URL in the error — it carries app_key
     throw new Error(`Adzuna API error: ${response.status}`);
   }
 
@@ -245,23 +252,56 @@ export async function searchJobs(
 
 ### Response Shape
 
+Top level: `{ results: AdzunaJob[], count: number, mean: number }` — `count` is total matches across all pages.
+
 Each Adzuna job result contains:
 
 ```typescript
 type AdzunaJob = {
-  id: string;
+  id: string; // numeric string, e.g. "5635308680" → jobs.adzuna_id
+  adref: string;
   title: string;
-  company: { display_name: string };
-  location: { display_name: string };
-  description: string; // snippet only — not full description
+  company?: { display_name?: string }; // can be missing — guard it
+  location?: { display_name?: string; area?: string[] }; // can be missing
+  description: string; // snippet only (~500 chars) — not the full description
   redirect_url: string; // Adzuna tracking URL → redirects to actual job
-  salary_min?: number;
-  salary_max?: number;
-  salary_is_predicted: "0" | "1"; // "1" means salary is estimated
-  contract_type?: string;
+  salary_min?: number; // may be fractional (e.g. 94489.19)
+  salary_max?: number; // equals salary_min when the salary is predicted
+  salary_is_predicted: "0" | "1" | 0 | 1; // live API sends a string, docs show a number
+  contract_type?: "permanent" | "contract"; // often missing (3/10 in a live search)
+  contract_time?: "full_time" | "part_time"; // full- vs part-time lives HERE
   created: string; // ISO date string
   category: { tag: string; label: string };
 };
+```
+
+### Mapping helpers
+
+```typescript
+// job_type — DB CHECK allows only 'fulltime' | 'parttime' | 'contract' (or null).
+// Never pass contract_type through: "permanent" violates the CHECK and fails the insert.
+function toJobType(job: AdzunaJob): JobType | null {
+  if (job.contract_type === "contract") return "contract";
+  if (job.contract_time === "full_time") return "fulltime";
+  if (job.contract_time === "part_time") return "parttime";
+  return null;
+}
+
+const CURRENCY: Record<AdzunaCountry, string> = { us: "$", ca: "$", au: "$", gb: "£" };
+
+// salary display string — single value when min === max (predicted salaries),
+// either bound alone when only one is present, null when neither.
+function formatSalary(job: AdzunaJob, country: AdzunaCountry): string | null {
+  const c = CURRENCY[country];
+  const k = (n: number) => `${c}${Math.round(n / 1000)}k`;
+  const { salary_min: min, salary_max: max } = job;
+  if (min == null && max == null) return null;
+  if (min == null) return `Up to ${k(max!)}`;
+  if (max == null || Math.round(min / 1000) === Math.round(max / 1000)) return k(min);
+  return `${k(min)} - ${k(max)}`;
+}
+
+const isPredictedSalary = (job: AdzunaJob) => String(job.salary_is_predicted) === "1";
 ```
 
 ### Saving Jobs to DB
@@ -272,22 +312,28 @@ const jobRecord = {
   user_id: userId,
   run_id: runId,
   source: "search", // always 'search' for Adzuna jobs
-  source_url: job.redirect_url,
-  external_apply_url: job.redirect_url,
+  adzuna_id: job.id, // dedupe key — UNIQUE (user_id, adzuna_id)
+  source_url: job.redirect_url, // View Job Post / Apply Now
+  // external_apply_url: NOT set here — filled by company research later
   title: job.title,
-  company: job.company.display_name,
-  location: job.location.display_name,
-  salary: job.salary_min
-    ? `$${Math.round(job.salary_min / 1000)}k - $${Math.round(job.salary_max! / 1000)}k`
-    : null,
-  job_type: job.contract_type || "fulltime",
-  about_role: job.description, // Adzuna returns snippet — used as description
+  company: job.company?.display_name?.trim() || "Unknown company", // column is NOT NULL
+  location: job.location?.display_name ?? null,
+  salary: formatSalary(job, country),
+  job_type: toJobType(job),
+  description: job.description, // raw Adzuna snippet → `description`, not `about_role`
   match_score: scoredJob.matchScore,
   match_reason: scoredJob.matchReason,
   matched_skills: scoredJob.matchedSkills,
   missing_skills: scoredJob.missingSkills,
   found_at: new Date().toISOString(),
 };
+
+// Upsert so a repeat search refreshes the row instead of failing on the unique key
+const { data, error } = await insforge.database
+  .from("jobs")
+  .upsert([jobRecord], { onConflict: "user_id,adzuna_id" })
+  .select()
+  .single();
 ```
 
 **Rules:**
@@ -295,9 +341,14 @@ const jobRecord = {
 - Always include `category=it-jobs` — never search Adzuna without this filter
 - Never pass `where` if location is empty — omit the parameter entirely
 - `source` is always `'search'` for Adzuna jobs — never any other value
-- `salary_is_predicted: "1"` means Adzuna estimated the salary — this is normal
+- Always set `adzuna_id` and upsert on `(user_id, adzuna_id)` — a plain insert fails on a repeat search
+- `job_type` goes through `toJobType()` — never store `contract_type` raw
+- Snippet goes to `description`; `about_role` / responsibilities / requirements are the structured breakdown (job details features)
+- Leave `external_apply_url` empty — `source_url` holds `redirect_url`
+- `salary_is_predicted` `"1"` means Adzuna estimated the salary — this is normal; compare with `String(v) === "1"`
 - Adzuna description is a snippet — GPT-4o scores from it, not a full description
-- Default country to `'us'` — support `gb`, `au`, `ca` as alternatives
+- Default country to `'us'` — support `gb`, `au`, `ca` as alternatives; the currency symbol follows the country
+- Never log or return the request URL — it contains `app_key`
 
 ---
 

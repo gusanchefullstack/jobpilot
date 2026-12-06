@@ -169,3 +169,50 @@ Last updated: 2026-12-04 (Feature 08)
 - A disabled action explains itself: the reason sits under the prompt text as `text-xs text-text-muted` with an `id`, linked by `aria-describedby` on the button. Reuse for any gated action.
 - "Result waiting for a decision" panel (`role="status"`): accent-tinted box → title + body → text links (view/download) → actions right-aligned on `sm+` (`sm:flex-row sm:justify-end`), stacked `flex-col-reverse` on mobile so the primary action is on top. Small buttons `px-3 py-1.5`: Discard = secondary + `X size-4`; keep = primary, label states the consequence ("Replace my resume" when one exists).
 - Errors reuse the Error banner in the Resume card.
+
+### Find Jobs page — `app/(app)/find-jobs/page.tsx`
+
+- Column `flex w-full flex-col gap-6` (full width, no max-w like Profile). `SearchControls` is static (in the prerendered shell); `JobsList` reads `requireUser()` + `searchParams` inside `<Suspense>` (skeleton: empty filter-bar card + "Loading your jobs…" card).
+- Visually hidden `h1` "Find Jobs" (the design has no visible page title).
+
+### SearchControls — `components/find-jobs/SearchControls.tsx`
+
+File: components/find-jobs/SearchControls.tsx
+Last updated: 2026-12-04 (Feature 09)
+
+| Property         | Class |
+| ---------------- | ----- |
+| Background       | card `bg-surface` |
+| Border           | card `border border-border` |
+| Border radius    | card `rounded-2xl` |
+| Text — primary   | inputs `text-sm text-text-primary` (`inputClassName` + `h-10`) |
+| Text — secondary | labels = Field label (`text-xs font-medium tracking-wide text-text-dark uppercase`) |
+| Spacing          | card `p-6`; form `flex-col gap-4 md:flex-row md:items-end`; banners `mt-4` |
+| Hover state      | button `hover:bg-accent-dark` |
+| Shadow           | card `shadow-sm`; button `shadow-sm` |
+| Accent usage     | Find Jobs = In-app primary at `h-10` + `Search size-4`; pending `LoaderCircle animate-spin` + "Finding jobs…", inputs disabled |
+
+**Pattern notes:**
+
+- Input with leading icon: wrapper `relative`, icon `pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-text-muted`, input `pl-9`.
+- Success banner = Save feedback pattern + lucide `Sparkles` (`role="status"` inside an `aria-live="polite"` region). Validation/request errors = Error banner. The error clears on the next title edit.
+
+### JobFilters — `components/find-jobs/JobFilters.tsx`
+
+- Bar card `flex flex-col gap-2 rounded-2xl border border-border bg-surface p-2 shadow-sm sm:flex-row sm:items-center`.
+- Borderless search input inside the bar: `h-9 w-full rounded-md bg-surface pr-3 pl-9 text-sm placeholder:text-text-muted focus:ring-1 focus:ring-accent focus:outline-none`; leading `Search` icon swaps to `LoaderCircle animate-spin` while the URL transition is pending.
+- Divider before the selects: `sm:border-l sm:border-border sm:pl-3`.
+- Toolbar select (no empty option, unlike `SelectInput`): `h-9 appearance-none rounded-md border border-border bg-surface py-1.5 pr-9 pl-3 text-sm font-medium text-text-primary shadow-sm hover:bg-surface-secondary` + `ChevronDown` as in SelectInput. `sr-only` labels.
+- URL state: values come in as props from the server (no `useSearchParams`). Selects `router.push`, debounced (300ms) text `router.replace`, both `scroll: false` in a transition, always back to page 1.
+
+### Jobs table card — `JobsTable.tsx` / `JobsPagination.tsx` / `JobsEmptyState.tsx`
+
+- Card `overflow-hidden rounded-2xl border border-border bg-surface shadow-sm`; table inside `overflow-x-auto`, `min-w-180 table-fixed` with `colgroup` widths (24/30/18/15/13%) so columns don't jump between pages.
+- Header row `bg-surface-secondary`; th `px-6 py-4 text-xs font-medium tracking-wide text-text-secondary uppercase`.
+- Rows `relative border-t border-border hover:bg-surface-secondary`; cells `px-6 py-4 text-sm`; company/role/salary `text-text-primary` (company `font-semibold`), date `text-text-secondary`.
+- Whole-row link: one `Link` on the company name with `after:absolute after:inset-0` (stretched over the `relative` row) + `focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-accent`; role in an `sr-only` span.
+- Company icon tile: `size-9 rounded-md border border-border bg-surface-secondary` + `Building2 size-4 text-text-secondary`.
+- `MatchScoreBar`: track `h-1 w-24 rounded-full bg-border`, fill `bg-success` (≥80) / `bg-info` (60–79) / `bg-warning` (<60), `role="meter"`; value `w-10 text-sm font-semibold tabular-nums`. Null score → `text-text-muted` "Not scored". Missing salary → muted "—".
+- Pagination footer `border-t border-border bg-surface-secondary px-6 py-4`; "Showing **x** to **y** of **n** results" (`text-text-secondary`, numbers `font-semibold text-text-primary`). Page buttons `h-9 min-w-9 rounded-md border px-3 text-sm font-medium shadow-sm`: idle `border-border bg-surface hover:bg-surface-secondary`, current `border-accent/30 bg-accent-muted text-accent` + `aria-current="page"`, disabled = `span aria-disabled` `text-text-muted cursor-not-allowed`. Gaps "…" `text-text-muted`. Nav hidden when there's one page.
+- Empty state (ui-rules → Empty States): `px-6 py-16 text-center`, icon bubble `size-12 rounded-full border border-border bg-surface shadow-sm` + icon `size-5 text-text-muted` (`Briefcase` no jobs / `SearchX` no matches), copy `mt-4 text-sm text-text-muted`, optional secondary "Clear filters" link `mt-4`.
+- Adzuna credit under the card: `text-right text-xs text-text-muted`, "Adzuna" link `font-medium text-text-secondary hover:text-accent` (new tab).
