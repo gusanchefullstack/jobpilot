@@ -357,215 +357,52 @@ const { data, error } = await insforge.database
 
 ---
 
-## Browserbase
+## Browserbase + Stagehand (v4)
 
-**Check first:** Check AGENTS.md for an installed Browserbase skill. If a Browserbase MCP server is configured — use it. The skill/MCP will have the latest session management and API patterns.
-
-### Session Creation — Company Research
+**Installed:** `@browserbasehq/stagehand` 4.x (no separate `@browserbasehq/sdk` import needed). Verified 2026-12-04 against the package types — the v2/v3 APIs (`new Stagehand({ env: "BROWSERBASE" })`, `stagehand.init()`, `stagehand.page`, `extract({ instruction, schema })`) no longer exist.
 
 ```typescript
-import Browserbase from "@browserbasehq/sdk";
+import { browserbase, Stagehand } from "@browserbasehq/stagehand";
+import { z } from "zod";
 
-const bb = new Browserbase({ apiKey: process.env.BROWSERBASE_API_KEY! });
-
-// Single session for company research — sequential page visits
-const session = await bb.sessions.create({
+const browser = await browserbase.launch({
+  apiKey: process.env.BROWSERBASE_API_KEY!,
   projectId: process.env.BROWSERBASE_PROJECT_ID!,
-  timeout: 120, // 2 minute session — visits 3-4 pages max
+  api_timeout: 120, // session auto-ends (SessionCreateParams field — not `timeout`)
 });
+const stagehand = await Stagehand.create({
+  browser,
+  model: { modelName: "openai/gpt-4o", apiKey: process.env.OPENAI_API_KEY! },
+  logging: { level: "warn" }, // default "info" is noisy
+});
+try {
+  const [page] = await browser.context.pages();
+  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20_000 }); // `timeout`, not `timeoutMs`
+  const { data } = await stagehand.extract("instruction", z.object({ ... }), { timeout: 30_000 });
+} finally {
+  await stagehand.close();
+  await browser.close();
+}
 ```
-
-**Important — Browserbase runs independently from your Next.js server:**
-Browserbase sessions run on Browserbase's cloud infrastructure, not inside your Next.js API route. The API route triggers the Browserbase session and returns a response while the session continues running independently on Browserbase's platform. Do not add `maxDuration` or any timeout configuration to Next.js API routes to accommodate Browserbase session length.
 
 **Rules:**
 
-- Always use single sessions — never parallel sessions (free plan limit)
-- Session timeout is 120 seconds — sufficient for 3-4 page visits
-- Always end sessions cleanly — call stagehand.close() when done
-- Project ID always from `process.env.BROWSERBASE_PROJECT_ID` — never hardcode
-- Browserbase client lives in `lib/browserbase.ts` — always import from there
+- Factory lives in `lib/browserbase.ts` (`launchResearchBrowser()`, `createStagehand()`, `isBrowserbaseConfigured()`) — always import from there.
+- **The route stays alive for the whole run.** Stagehand drives the browser step by step from our server, so the API route only returns when research is done (~20–60s). (An earlier note here claimed the session "continues independently" — that is wrong for this pattern.) The default 300s function limit is enough; no `maxDuration` needed.
+- One session per research run, never parallel (free plan). Close both `stagehand` and `browser` in `finally`.
+- **Link fields must be `z.url()`** — a plain `z.string()` makes Stagehand return internal element ids (e.g. `2-2449`) instead of hrefs. Still filter links to absolute/`/path` URLs before visiting.
+- Stagehand pins its own zod; `package.json` `overrides` makes it share ours (`"@browserbasehq/stagehand": { "zod": "$zod" }`) — otherwise schemas fail to typecheck.
+- `@browserbasehq/stagehand` is in `serverExternalPackages` (next.config.ts).
+- Extraction runs on Browserbase's side; each call takes ~5–10s and a page load ~2–3s.
 
----
+## Company Research Pattern
 
-## Stagehand
+Implemented in `agent/research.ts` (Feature 13). Job + profile come from the DB — the browser's only job is the company website.
 
-**Check first:** Check AGENTS.md for an installed Stagehand skill. If a Stagehand MCP server is configured — use it. The skill/MCP will have the latest act() and extract() patterns.
-
-### Initialisation
-
-```typescript
-import { Stagehand } from "@browserbasehq/stagehand";
-
-const stagehand = new Stagehand({
-  env: "BROWSERBASE",
-  apiKey: process.env.BROWSERBASE_API_KEY!,
-  projectId: process.env.BROWSERBASE_PROJECT_ID!,
-  browserbaseSessionID: session.id,
-  model: { modelName: "openai/gpt-4o", apiKey: process.env.OPENAI_API_KEY! },
-  disablePino: true,
-});
-
-await stagehand.init();
-const page = stagehand.context.activePage()!;
-```
-
-### extract()
-
-```typescript
-import { z } from "zod";
-
-const result = await stagehand.extract({
-  instruction:
-    "Extract the company overview, main product description, and any technology mentions from this page.",
-  schema: z.object({
-    companyOverview: z.string().optional(),
-    mainProduct: z.string().optional(),
-    techMentions: z.array(z.string()).optional(),
-    navLinks: z
-      .array(
-        z.object({
-          label: z.string(),
-          url: z.string(),
-        }),
-      )
-      .optional(),
-  }),
-});
-```
-
-### act()
-
-```typescript
-// Always wrap in try/catch
-try {
-  await stagehand.act({
-    action: "Click the About link in the navigation",
-  });
-} catch (error) {
-  await logAgentError(jobId, null, error);
-}
-```
-
-## Company Research Section
-
-Replace the existing Stagehand "Company Research Pattern" section in library-docs.md with this:
-
----
-
-### Company Research Pattern
-
-Three-step process: homepage extraction → sub-page extraction → GPT-4o synthesis.
-Job description and user profile come from DB — never re-fetch what you already have.
-Browser's only job is the company website.
-
-```typescript
-// Step 1 — Homepage extraction
-const homepageData = await stagehand.extract({
-  instruction:
-    "This is a company's homepage. Capture what the company actually does, who it's for, and any concrete signals (funding, customers, scale, mission, recent launches). Then find the internal links most worth visiting to research them as an employer.",
-  schema: z.object({
-    oneLiner: z.string().describe("What the company does in one sentence"),
-    productSummary: z
-      .string()
-      .describe("What they build/sell and who it's for"),
-    signals: z
-      .array(z.string())
-      .describe("Funding, notable customers, scale, mission, recent news"),
-    pageLinks: z
-      .array(
-        z.object({
-          url: z.string(),
-          kind: z.enum([
-            "about",
-            "careers",
-            "blog",
-            "engineering",
-            "product",
-            "team",
-            "other",
-          ]),
-        }),
-      )
-      .describe("Internal links worth visiting"),
-  }),
-});
-
-// If oneLiner and productSummary are empty — wrong site or parked domain
-// Skip to synthesis with job description and profile only
-if (!homepageData.oneLiner && !homepageData.productSummary) {
-  await stagehand.close();
-  // proceed to synthesis with empty companyResearch
-}
-
-// Step 2 — Sub-page extraction (max 3, prefer about/blog/engineering/product over careers)
-const subPageData = await stagehand.extract({
-  instruction:
-    "Extract substance that helps a candidate understand this company before applying: what they do, their values and how they work, the specific technologies and tools they use, notable projects or customers, and how the team operates. Ignore nav, footers, cookie banners, and generic marketing copy.",
-  schema: z.object({
-    keyPoints: z.array(z.string()),
-    technologies: z
-      .array(z.string())
-      .describe("Specific languages, frameworks, tools, platforms"),
-    valuesOrCulture: z
-      .array(z.string())
-      .describe("Stated values, working style, team norms"),
-    notable: z
-      .array(z.string())
-      .describe("Customers, funding, scale, projects, awards"),
-  }),
-});
-
-// Step 3 — GPT-4o synthesis (after browser closes)
-// Feed three data sources: company research + job from DB + profile from DB
-const systemPrompt = `You are a sharp career strategist preparing a candidate to apply for a specific role. You are given (a) research collected from the company's own website, (b) the job posting, and (c) the candidate's profile. Produce a concise, concrete briefing that gives this specific candidate an edge for this specific role.
-
-Rules:
-- Ground every company claim in the provided research or job posting. Never invent funding, customers, headcount, or facts. If research was thin, infer carefully from the job posting and say what's inferred.
-- Be specific to THIS candidate. Connect their actual skills and past work to this company's stack, product, and values. No generic advice that would apply to anyone.
-- Turn the candidate's missing skills into a strategy: how to frame the gap honestly and what adjacent experience to lean on.
-- Talking points and questions must reference real things from the research, the kind of detail that signals the candidate did their homework.
-- Keep every item tight: one or two sentences. No fluff.
-
-Return ONLY valid JSON matching this shape:
-{
-  "companyOverview": string,
-  "techStack": string[],
-  "culture": string[],
-  "whyThisRole": string,
-  "yourEdge": string[],
-  "gapsToAddress": string[],
-  "smartQuestions": string[],
-  "interviewPrep": string[],
-  "sources": string[]
-}`;
-
-const userPrompt = `COMPANY RESEARCH (from their website):
-${JSON.stringify(companyResearch)}
-
-JOB POSTING:
-Title: ${job.title}
-Company: ${job.company}
-Description: ${job.description}
-Matched skills (already computed): ${job.matched_skills.join(", ")}
-Missing skills (already computed): ${job.missing_skills.join(", ")}
-
-CANDIDATE PROFILE:
-Current title: ${profile.current_title}
-Experience: ${profile.years_experience} years, level ${profile.experience_level}
-Skills: ${profile.skills.join(", ")}
-Work history: ${JSON.stringify(profile.work_experience)}`;
-
-const response = await openai.chat.completions.create({
-  model: "gpt-4o",
-  response_format: { type: "json_object" },
-  temperature: 0.4,
-  messages: [
-    { role: "system", content: systemPrompt },
-    { role: "user", content: userPrompt },
-  ],
-});
-```
+1. **Find the homepage** (no browser): (a) `fetch(redirect_url)` — counts only if it lands off Adzuna/applicant-tracking hosts; in practice Adzuna answers our server with 403 or its own details page, so this almost never works. (b) GPT-4o domain lookup `{ domain, confident }` (temperature 0, null when unsure). (c) `{slug}.com` name guess. Every candidate must answer a quick `fetch` (any status < 500 counts — 403 is a bot wall on a real site).
+2. **Browse** (one session): homepage extract (`homepageExtractSchema`, incl. `matchesCompany`); `matchesCompany: false` or empty oneLiner + productSummary → stop. Then ≤3 same-site sub-pages, about → engineering → blog → product → team → careers → other, skipping any we can't finish before the ~115s browsing budget.
+3. **Synthesize** (browser closed): GPT-4o JSON mode, temperature 0.4, `max_completion_tokens` 1800, truncation = failure; `dossierSchema` (lenient lists, required overview + whyThisRole). Tech stack only from research/posting — never the candidate's skills.
+4. **Save**: `sources` (pages actually extracted) and `researchedAt` are set by the server, then `jobs.company_research` is overwritten. Logs go to `agent_logs` with `job_id` and `run_id` null.
 
 **Dossier fields:**
 
@@ -579,7 +416,8 @@ const response = await openai.chat.completions.create({
 | gapsToAddress   | string[] | Missing skills reframed as strategy                 |
 | smartQuestions  | string[] | Questions that show real research                   |
 | interviewPrep   | string[] | Topics to prepare for this role                     |
-| sources         | string[] | Pages the company info came from                    |
+| sources         | string[] | Pages actually extracted (server-set; empty = job + profile only) |
+| researchedAt    | string   | ISO time the dossier was written (server-set)       |
 
 **Rules:**
 

@@ -6,9 +6,9 @@ Update this file after every completed feature. Any AI agent reading this should
 
 ## Current Status
 
-**Phase:** 4 — Job Details Page
-**Last completed:** 12 Job Details Page — Full UI
-**Next:** 13 Company Research Agent
+**Phase:** 5 — Dashboard
+**Last completed:** 13 Company Research Agent
+**Next:** 14 Dashboard Page — Full UI
 
 ---
 
@@ -37,7 +37,7 @@ Update this file after every completed feature. Any AI agent reading this should
 ### Phase 4 — Job Details Page
 
 - [x] 12 Job Details Page — Full UI
-- [ ] 13 Company Research Agent
+- [x] 13 Company Research Agent
 
 ### Phase 5 — Dashboard
 
@@ -96,6 +96,11 @@ Update this file after every completed feature. Any AI agent reading this should
 - 2026-12-04 — 10 PostHog: `posthog-node` installed; `lib/posthog-server.ts` (`NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`). Route fires `job_search_started`; the agent fires `job_found` per saved job (`matchScore` may be null); both `shutdown()` before returning.
 - 2026-12-04 — 11 Query (agreed in /architect): `getJobsPage(userId, query)` filters, sorts and pages in InsForge — one query on the normal path (`count: "exact"` + `.range()`), 20 rows per page. High/Low = `gte`/`lt` `MATCH_THRESHOLD` (unscored only in All). Score sort = `match_score` desc `nullsFirst: false`, then `found_at` desc; every sort ends with `id` asc so pages are stable. The 1000-row in-memory pass is gone.
 - 2026-12-04 — 11 Search: case-insensitive "contains" on company OR title via `.or("company.ilike.…,title.ilike.…")`, no migration. `containsPattern()` escapes for LIKE (`\`, `%`, `_` literal), drops `*` (PostgREST's wildcard, not escapable), then double-quotes the value with `\` and `"` escaped so `,` `.` `:` `()` can't break the `or=` list. Unindexed — fine at per-user scale.
+- 2026-12-04 — 13 Research (agreed in /architect): `POST /api/agent/research` `{ jobId }` is one synchronous request — 401 / 400 / 404 (not your job) / 422 (no profile skills, same copy as 10) / 503 (OpenAI or Browserbase keys missing) / 500. `agent/research.ts` `researchCompany()`: find homepage → browse → GPT-4o dossier → overwrite `jobs.company_research`. One click = one attempt; `agent_logs` rows carry `job_id`, `run_id` null (no `agent_runs` row). PostHog `company_researched` `{ userId, jobId, company, usedWebsite }`.
+- 2026-12-04 — 13 Homepage discovery: Adzuna `redirect_url` followed from our server gave 403 (4/8) or Adzuna's own details page (4/8) — never the employer. So: redirect (kept as a free first try, applicant-tracking hosts ignored) → GPT-4o `{ domain, confident }` lookup → `{slug}.com` guess; each must answer a `fetch`. Homepage extract adds `matchesCompany` — false (or empty content) stops browsing. `external_apply_url` stays empty; Apply Now keeps `source_url`.
+- 2026-12-04 — 13 Degrade, don't fail: no domain / wrong site / browse error / timeout → dossier from job + profile, `sources: []`, a `warning` log. Only a failed synthesis or save is an error (nothing saved). `sources` + `researchedAt` are server-set (GPT's sources ignored); no migration — `researchedAt` lives in the JSON.
+- 2026-12-04 — 13 Stack: `@browserbasehq/stagehand` **4.x** (current), not the v2/v3 API in the old library-docs — `browserbase.launch()` + `Stagehand.create()`, `extract(instruction, schema, { timeout })` → `{ data }`. `package.json` `overrides` shares our zod with Stagehand (it pins its own; two copies break the schema types). Added to `serverExternalPackages`. Link fields must be `z.url()` or Stagehand returns element ids.
+- 2026-12-04 — 13 UI: dossier in the Company Research card (overview, tech stack tags, culture, why this role, **Your edge** accent panel, gaps, smart questions, interview prep, sources). Header shows "Researched {time}" + secondary "Research again" (overwrites); while re-running the old dossier stays with a status line; a failed re-run keeps it. `getJob` now selects `company_research`, parsed with `storedDossierSchema` (invalid → empty state).
 - 2026-12-04 — 12 Details (agreed in /architect): `/find-jobs/[id]` reads `getJob(userId, id)` (`lib/jobs-data.ts`, `JobDetail` columns, `.maybeSingle()`, malformed uuid → null without querying) inside `<Suspense>`; no job → `notFound()` (route `not-found.tsx`; inside Suspense the status stays 200 per Next docs — fine for a signed-in page). Description = the stored Adzuna snippet as-is (no responsibilities/requirements sections). View Job Post + Apply Now both open `source_url`; hidden if null.
 - 2026-12-04 — 12 States: match pill coloured by `scoreTone()` (80/60); unscored → "Not scored" pill, re-score hint in AI Match Reasoning, Skills card hidden; scored with an empty list → "None". Gap-skill badges follow the design (accent-muted), not the "red tags" in project-overview.
 - 2026-12-04 — 12 Back link: `JobsTable` rows link via `buildJobDetailsHref(id, query)` (list state incl. the clamped page); the details page runs its searchParams through `parseJobsQuery()` → `buildJobsHref()`, so Back to Jobs restores filters/sort/page and can only point at `/find-jobs`.
@@ -131,3 +136,4 @@ _Add notes here as the build progresses — workarounds, patterns, anything that
 - 10: Adzuna titles can carry leading spaces — `discoverJobs()` trims title and company before saving.
 - 11: verified against live data (51 jobs incl. a temporary `ZZTEST a,b (c) "q" 50%_off back\slash C++` row, deleted afterwards): All/High/Low = 51/34/17 matching SQL; Match Score, Newest and Oldest orders identical to SQL `ORDER BY` across all 3 pages, unscored last (and excluded from Low → 16); `?page=9` → "41–51 of 51"; `?match=low&page=9` → page 1; searches `a,b`, `(c)`, `"q"`, `_`, `50%_off`, `back\slash`, `\`, `C++`, `ZZTEST CO` each match only the test row, `%` matches only the 2 titles with a literal `%`, `*` = no filter, `C#`/unknown text → no-matches state. No console errors; tsc/eslint/build pass.
 - 12: verified in the browser against live data — scored job (80%, green pill, matched + gap badges), 75% → blue pill, salary/job type null → "—", empty gap list → "None", unscored (score + reason nulled via SQL, then restored from a backup) → "Not scored" + hint + no Skills card, `not-a-uuid` and an unknown uuid → "Job not found", Research Company → pending then "Company research isn't available yet.", High + Newest + page 2 → row → Back to Jobs restored "21 to 34 of 34". Narrowest Chrome window (570px) stacks with no horizontal overflow (375px not reachable). No console errors; tsc/eslint/build pass.
+- 13: verified against live Browserbase/OpenAI/PostHog — Capital One: dossier in 42s from 4 pages; first run exposed bogus sub-page URLs (`/2-2449`, element ids) and a tech stack copied from the candidate's skills → fixed with `z.url()` link fields, a link-shape guard and a prompt rule; re-run (43s, "Research again", old dossier visible while pending) visited `/about/`, `/tech/`, `/about/newsroom/` with a tech stack from Capital One's own tech page. YO HR Consultancy: name guess answered but `matchesCompany` false → browsing skipped, `warning` log, dossier from job + profile in ~11s with "Based on the job posting and your profile…" footer. 503 (keys check forced, reverted), 404 for unknown + malformed id, 400 for empty body. PostHog: exactly 3 `company_researched` (`usedWebsite` true, true, false). No console errors; tsc/eslint/build pass. **Not exercised:** a mid-browse timeout, the 422 from this route, and a site behind a bot wall in the real browser.

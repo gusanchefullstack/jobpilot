@@ -13,6 +13,7 @@ import { requireUser } from "@/lib/auth";
 import { formatFoundAt, JOB_TYPE_LABELS } from "@/lib/job-display";
 import { getJob } from "@/lib/jobs-data";
 import { buildJobsHref, parseJobsQuery } from "@/lib/jobs-query";
+import { storedDossierSchema } from "@/lib/research-schema";
 import type { JobDetail } from "@/types";
 
 type Props = {
@@ -46,6 +47,10 @@ export async function JobDetails({ params, searchParams }: Props) {
   if (!job) notFound();
 
   const scored = job.match_score !== null;
+  // jsonb is untrusted at read time — an invalid dossier renders as "no research yet"
+  const parsedDossier = storedDossierSchema.safeParse(job.company_research);
+  const dossier = parsedDossier.success ? parsedDossier.data : null;
+  const researchedLabel = dossier?.researchedAt ? formatFoundAt(dossier.researchedAt, now) : null;
 
   return (
     <>
@@ -66,7 +71,7 @@ export async function JobDetails({ params, searchParams }: Props) {
       <MatchReasoning reason={job.match_reason} scored={scored} />
       {scored && <SkillsComparison matchedSkills={job.matched_skills} missingSkills={job.missing_skills} />}
       <JobDescription description={job.description} />
-      <CompanyResearch jobId={job.id} company={job.company} />
+      <CompanyResearch jobId={job.id} company={job.company} dossier={dossier} researchedLabel={researchedLabel} />
       <ApplyButton company={job.company} sourceUrl={job.source_url} />
     </>
   );
