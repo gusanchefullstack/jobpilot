@@ -203,6 +203,8 @@ export type ActivityEntry = {
   title: string;
   /** "10 mins ago" — computed on the server. */
   timeLabel: string;
+  /** Where the entry links to — researched entries open the job's details page. */
+  href?: string;
 };
 
 /** One bar or point: a weekday ("Mon") or a score range ("80-90%"). */

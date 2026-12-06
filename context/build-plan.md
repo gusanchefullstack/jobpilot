@@ -432,6 +432,8 @@ Wire recent activity list to real InsForge DB data for current user.
   - company_research populated → "Researched [company] — [time ago]"
 - Color coded dot per entry type — info blue, success green
 
+Built as one Postgres function, `get_recent_activity()`. Entries are timed by `agent_runs.completed_at` and the dossier's `researchedAt`; `jobs` has no `created_at`, and `updated_at` changes on re-discovery. The 5 newest are shown, and researched entries link to the job's details page.
+
 ---
 
 ### 17 Analytics Charts — PostHog Data

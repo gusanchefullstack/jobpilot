@@ -86,7 +86,7 @@
 │   ├── dashboard/
 │   │   ├── ProfileBanner.tsx              → server: requireUser + saved profile completion → banner (hidden at 100% / on read error)
 │   │   ├── StatsBar.tsx                   → async: requireUser + getDashboardStats() → four stat cards (caption each), error card; StatsBarSkeleton fallback
-│   │   ├── RecentActivity.tsx             → timeline of ActivityEntry (green jobs found / blue researched) + empty state
+│   │   ├── RecentActivity.tsx             → async: requireUser + getRecentActivity() → timeline (green jobs found / blue researched, researched titles link to the job), empty + error states; RecentActivitySkeleton fallback
 │   │   ├── ChartCard.tsx                  → titled card, fixed chart height, "No data yet" state; hasChartData()
 │   │   ├── AnalyticsCharts.tsx            → client recharts: research bars, jobs-over-time area, score bars (render after mount)
 │   │   └── styles.ts                      → dashboard card classes
@@ -137,8 +137,9 @@
 │   ├── job-display.ts                     → scoreTone(), formatFoundAt() relative dates (client-safe)
 │   ├── find-jobs.ts                       → find request/response zod schemas + discoveryMessage() banner copy (client-safe)
 │   ├── job-match-schema.ts                → zod schema for GPT match output (score clamped, skill lists repaired)
-│   ├── dashboard-data.ts                  → getDashboardStats() — rpc get_dashboard_stats, zod-validated (server-only)
-│   ├── mock-dashboard.ts                  → mock activity / chart series (Feature 14; replaced by 16–17)
+│   ├── dashboard-data.ts                  → getDashboardStats() / getRecentActivity() — rpc get_dashboard_stats / get_recent_activity, zod-validated, entries worded here (server-only)
+│   ├── time-ago.ts                        → formatTimeAgo(date, now): "just now" … "Yesterday" … "Nov 28" (client-safe)
+│   ├── mock-dashboard.ts                  → mock chart series (Feature 14; replaced by 17)
 │   ├── utils.ts                           → MATCH_THRESHOLD (70) + shared helpers
 │   ├── browserbase.ts                     → Stagehand v4: launchResearchBrowser() (Browserbase, 120s api_timeout) + createStagehand() (server-only)
 │   ├── research-schema.ts                 → zod: Stagehand extract shapes, domain lookup, dossier (lenient), stored dossier, research API contract
@@ -246,6 +247,7 @@ Source of truth: `migrations/` (applied with `npx -y @insforge/cli db migrations
 | Function                | Returns                                                                                   |
 | ----------------------- | ----------------------------------------------------------------------------------------- |
 | `get_dashboard_stats()` | json `{ total_jobs, avg_match_rate (int, null if none scored), companies_researched, jobs_this_week }` — Feature 15 |
+| `get_recent_activity(max_entries int = 5)` | json array, newest first (limit clamped 1–20): `{ kind: 'run', id, occurred_at = completed_at, jobs_found, job_title }` for completed runs and `{ kind: 'research', id (job), occurred_at = dossier researchedAt, job_title, company }` for researched jobs — Feature 16 |
 
 `jobs.found_at` is "last seen by a search": re-discovery upserts refresh it, so "jobs this week" includes re-found jobs, and past totals can't be rebuilt from it (no `created_at` on `jobs`).
 

@@ -7,8 +7,8 @@ Update this file after every completed feature. Any AI agent reading this should
 ## Current Status
 
 **Phase:** 5 — Dashboard
-**Last completed:** 15 Stats Bar — Real Data
-**Next:** 16 Recent Activity — Real Data
+**Last completed:** 16 Recent Activity — Real Data
+**Next:** 17 Analytics Charts — PostHog Data
 
 ---
 
@@ -43,7 +43,7 @@ Update this file after every completed feature. Any AI agent reading this should
 
 - [x] 14 Dashboard Page — Full UI
 - [x] 15 Stats Bar — Real Data
-- [ ] 16 Recent Activity — Real Data
+- [x] 16 Recent Activity — Real Data
 - [ ] 17 Analytics Charts — PostHog Data
 
 ---
@@ -101,6 +101,9 @@ Update this file after every completed feature. Any AI agent reading this should
 - 2026-12-04 — 13 Degrade, don't fail: no domain / wrong site / browse error / timeout → dossier from job + profile, `sources: []`, a `warning` log. Only a failed synthesis or save is an error (nothing saved). `sources` + `researchedAt` are server-set (GPT's sources ignored); no migration — `researchedAt` lives in the JSON.
 - 2026-12-04 — 13 Stack: `@browserbasehq/stagehand` **4.x** (current), not the v2/v3 API in the old library-docs — `browserbase.launch()` + `Stagehand.create()`, `extract(instruction, schema, { timeout })` → `{ data }`. `package.json` `overrides` shares our zod with Stagehand (it pins its own; two copies break the schema types). Added to `serverExternalPackages`. Link fields must be `z.url()` or Stagehand returns element ids.
 - 2026-12-04 — 13 UI: dossier in the Company Research card (overview, tech stack tags, culture, why this role, **Your edge** accent panel, gaps, smart questions, interview prep, sources). Header shows "Researched {time}" + secondary "Research again" (overwrites); while re-running the old dossier stays with a status line; a failed re-run keeps it. `getJob` now selects `company_research`, parsed with `storedDossierSchema` (invalid → empty state).
+- 2026-12-05 — 16 Activity query (agreed in /architect): Postgres function `public.get_recent_activity(max_entries)` (migration `20261205234411_recent-activity-function.sql`), same pattern as 15 — `UNION ALL` of completed `agent_runs` (timed by `completed_at`) and jobs with a dossier (timed by the dossier's `researchedAt`, **not** `updated_at`, which re-discovery touches), sorted + limited in SQL, returned as a json array of raw fields. Dossiers without an ISO `researchedAt` are skipped instead of failing the cast. Wording ("Found 1 job / N jobs for …", "Researched …") and `formatTimeAgo()` live in TypeScript.
+- 2026-12-05 — 16 Entries: 5 newest; failed/running runs excluded; zero-result runs still show; only the latest research per job (dossier is overwritten). Researched titles link to `/find-jobs/[id]`; jobs-found entries stay plain text (no per-run job filter exists). Time labels are elapsed-time based ("just now" → "N mins/hours ago" → "Yesterday" → "N days ago" → UTC "Nov 28" after 7 days).
+- 2026-12-05 — 16 States: `RecentActivity` is async inside `<Suspense fallback={<RecentActivitySkeleton />}>`; a failed read logs and shows "Couldn't load recent activity" inside the card; the existing empty state stays. `MOCK_RECENT_ACTIVITY` removed — only chart series remain mock (17).
 - 2026-12-05 — 15 Stats query (agreed in /architect): one Postgres function, `public.get_dashboard_stats()` (migration `20261205231919_dashboard-stats-function.sql`), instead of SDK count queries + fetching every `match_score` for the average. `SECURITY INVOKER` + `auth.uid()` filter, returns json; `EXECUTE` revoked from public/anon (anon call → 42501). `lib/dashboard-data.ts` calls it via `rpc()` and validates with zod.
 - 2026-12-05 — 15 Definitions: Avg. Match Rate = average over scored jobs only, rounded in SQL, "—" when none. Companies Researched = jobs with a dossier (rows, not distinct companies). Jobs This Week = `found_at` in the last 7 rolling days (UTC); re-found jobs count, since the upsert refreshes `found_at`.
 - 2026-12-05 — 15 Trends dropped: "vs last week" can't be computed honestly (`found_at` resets on re-discovery; `jobs` has no `created_at`). `totalJobsTrend` / `avgMatchRateTrend` and `TrendBadge` removed; each card shows a caption ("All time", "Across scored jobs", "Total researched", "Last 7 days"). Revisit with a `created_at` column or daily snapshots.

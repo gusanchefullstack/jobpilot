@@ -3,7 +3,8 @@ import "server-only";
 import { z } from "zod";
 
 import { createInsforgeServer } from "@/lib/insforge-server";
-import type { DashboardStats } from "@/types";
+import { formatTimeAgo } from "@/lib/time-ago";
+import type { ActivityEntry, DashboardStats } from "@/types";
 
 // Shape returned by public.get_dashboard_stats() (migration 20261205231919).
 const dashboardStatsRowSchema = z.object({
@@ -28,4 +29,58 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     companiesResearched: row.companies_researched,
     jobsThisWeek: row.jobs_this_week,
   };
+}
+
+// Rows returned by public.get_recent_activity() (migration 20261205234411), newest first.
+const activityRowSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("run"),
+    id: z.string(),
+    occurred_at: z.coerce.date(),
+    jobs_found: z.number().int().nonnegative(),
+    job_title: z.string().nullable(),
+  }),
+  z.object({
+    kind: z.literal("research"),
+    id: z.string(),
+    occurred_at: z.coerce.date(),
+    company: z.string(),
+  }),
+]);
+
+type ActivityRow = z.infer<typeof activityRowSchema>;
+
+function toActivityEntry(row: ActivityRow, now: Date): ActivityEntry {
+  const timeLabel = formatTimeAgo(row.occurred_at, now);
+
+  if (row.kind === "research") {
+    return {
+      id: `research:${row.id}`,
+      kind: "company_researched",
+      title: `Researched ${row.company}`,
+      timeLabel,
+      href: `/find-jobs/${row.id}`,
+    };
+  }
+
+  const count = `${row.jobs_found} ${row.jobs_found === 1 ? "job" : "jobs"}`;
+  const jobTitle = row.job_title?.trim();
+  return {
+    id: `run:${row.id}`,
+    kind: "jobs_found",
+    title: jobTitle ? `Found ${count} for ${jobTitle}` : `Found ${count}`,
+    timeLabel,
+  };
+}
+
+// Feature 16: completed search runs + company research, merged and sorted in
+// the database. Scoped by the session's JWT like getDashboardStats().
+export async function getRecentActivity(limit = 5): Promise<ActivityEntry[]> {
+  const insforge = await createInsforgeServer();
+  const { data, error } = await insforge.database.rpc("get_recent_activity", { max_entries: limit });
+  if (error) throw new Error(`Failed to load recent activity: ${error.message}`);
+
+  const rows = z.array(activityRowSchema).parse(data);
+  const now = new Date();
+  return rows.map((row) => toActivityEntry(row, now));
 }

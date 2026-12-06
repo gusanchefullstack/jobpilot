@@ -7,18 +7,17 @@ import {
 } from "@/components/dashboard/AnalyticsCharts";
 import { ChartCard, hasChartData } from "@/components/dashboard/ChartCard";
 import { ProfileBanner } from "@/components/dashboard/ProfileBanner";
-import { RecentActivity } from "@/components/dashboard/RecentActivity";
+import { RecentActivity, RecentActivitySkeleton } from "@/components/dashboard/RecentActivity";
 import { StatsBar, StatsBarSkeleton } from "@/components/dashboard/StatsBar";
 import {
   MOCK_JOBS_OVER_TIME,
-  MOCK_RECENT_ACTIVITY,
   MOCK_RESEARCH_ACTIVITY,
   MOCK_SCORE_DISTRIBUTION,
 } from "@/lib/mock-dashboard";
 
-// The banner (Feature 14) and stats (Feature 15) read the session, so each sits in
-// its own <Suspense>: the banner just appears, the stats stream in over a skeleton.
-// Activity and charts are still mock data in the static shell (Features 16–17).
+// The banner (14), stats (15) and recent activity (16) read the session, so each sits
+// in its own <Suspense>: the banner just appears, stats and activity stream in over
+// skeletons. The charts are still mock data in the static shell (Feature 17).
 export default function Page() {
   return (
     <div className="flex w-full flex-col gap-6">
@@ -33,7 +32,9 @@ export default function Page() {
       </Suspense>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <RecentActivity entries={MOCK_RECENT_ACTIVITY} />
+        <Suspense fallback={<RecentActivitySkeleton />}>
+          <RecentActivity />
+        </Suspense>
         <ChartCard
           title="Company Research Activity"
           hasData={hasChartData(MOCK_RESEARCH_ACTIVITY)}
