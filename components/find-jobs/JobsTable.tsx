@@ -3,6 +3,7 @@ import { Building2 } from "lucide-react";
 
 import { MatchScoreBar } from "@/components/find-jobs/MatchScoreBar";
 import { formatFoundAt } from "@/lib/job-display";
+import { buildJobDetailsHref, type JobsQuery } from "@/lib/jobs-query";
 import type { JobListItem } from "@/types";
 
 const headerCellClassName =
@@ -10,12 +11,14 @@ const headerCellClassName =
 
 type Props = {
   jobs: JobListItem[];
+  /** Current list state — carried on row links so "Back to Jobs" returns here. */
+  query: JobsQuery;
   now: Date;
 };
 
 // ui-rules → Table (Jobs List): white rows, border between rows, hover surface-secondary.
 // Each row is one link (stretched over the row) to the job details page.
-export function JobsTable({ jobs, now }: Props) {
+export function JobsTable({ jobs, query, now }: Props) {
   return (
     <div className="overflow-x-auto">
       {/* Fixed column widths so columns don't jump between pages or filters */}
@@ -55,7 +58,7 @@ export function JobsTable({ jobs, now }: Props) {
                     <Building2 aria-hidden className="size-4 text-text-secondary" />
                   </span>
                   <Link
-                    href={`/find-jobs/${job.id}`}
+                    href={buildJobDetailsHref(job.id, query)}
                     className="text-sm font-semibold text-text-primary after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-accent focus-visible:after:ring-inset"
                   >
                     {job.company}

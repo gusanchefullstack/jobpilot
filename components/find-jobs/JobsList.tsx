@@ -47,7 +47,7 @@ export async function JobsList({ searchParams }: Props) {
       <div className={tableCardClassName}>
         {jobs.length > 0 ? (
           <>
-            <JobsTable jobs={jobs} now={now} />
+            <JobsTable jobs={jobs} query={{ ...query, page }} now={now} />
             <JobsPagination query={query} page={page} pageCount={pageCount} total={total} />
           </>
         ) : (

@@ -211,9 +211,36 @@ Last updated: 2026-12-04 (Feature 09)
 - Card `overflow-hidden rounded-2xl border border-border bg-surface shadow-sm`; table inside `overflow-x-auto`, `min-w-180 table-fixed` with `colgroup` widths (24/30/18/15/13%) so columns don't jump between pages.
 - Header row `bg-surface-secondary`; th `px-6 py-4 text-xs font-medium tracking-wide text-text-secondary uppercase`.
 - Rows `relative border-t border-border hover:bg-surface-secondary`; cells `px-6 py-4 text-sm`; company/role/salary `text-text-primary` (company `font-semibold`), date `text-text-secondary`.
-- Whole-row link: one `Link` on the company name with `after:absolute after:inset-0` (stretched over the `relative` row) + `focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-accent`; role in an `sr-only` span.
+- Whole-row link (Feature 12: href = `buildJobDetailsHref(id, query)`, carrying the list state for Back to Jobs): one `Link` on the company name with `after:absolute after:inset-0` (stretched over the `relative` row) + `focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-accent`; role in an `sr-only` span.
 - Company icon tile: `size-9 rounded-md border border-border bg-surface-secondary` + `Building2 size-4 text-text-secondary`.
 - `MatchScoreBar`: track `h-1 w-24 rounded-full bg-border`, fill `bg-success` (≥80) / `bg-info` (60–79) / `bg-warning` (<60), `role="meter"`; value `w-10 text-sm font-semibold tabular-nums`. Null score → `text-text-muted` "Not scored". Missing salary → muted "—".
 - Pagination footer `border-t border-border bg-surface-secondary px-6 py-4`; "Showing **x** to **y** of **n** results" (`text-text-secondary`, numbers `font-semibold text-text-primary`). Page buttons `h-9 min-w-9 rounded-md border px-3 text-sm font-medium shadow-sm`: idle `border-border bg-surface hover:bg-surface-secondary`, current `border-accent/30 bg-accent-muted text-accent` + `aria-current="page"`, disabled = `span aria-disabled` `text-text-muted cursor-not-allowed`. Gaps "…" `text-text-muted`. Nav hidden when there's one page.
 - Empty state (ui-rules → Empty States): `px-6 py-16 text-center`, icon bubble `size-12 rounded-full border border-border bg-surface shadow-sm` + icon `size-5 text-text-muted` (`Briefcase` no jobs / `SearchX` no matches), copy `mt-4 text-sm text-text-muted`, optional secondary "Clear filters" link `mt-4`.
 - Adzuna credit under the card: `text-right text-xs text-text-muted`, "Adzuna" link `font-medium text-text-secondary hover:text-accent` (new tab).
+
+### Job details page — `app/(app)/find-jobs/[id]/page.tsx` + `components/job-details/`
+
+File: components/job-details/ (JobDetails, JobHeader, JobInfoCards, MatchReasoning, SkillsComparison, JobDescription, CompanyResearch, ApplyButton, styles.ts)
+Last updated: 2026-12-04 (Feature 12)
+
+| Property         | Class |
+| ---------------- | ----- |
+| Background       | cards `bg-surface` (`detailCardClassName` in `styles.ts`) |
+| Border           | cards `border border-border`; Company Research header divider `border-b border-border` |
+| Border radius    | cards `rounded-2xl`; icon tiles `rounded-lg` (header logo tile `rounded-xl`); pills/skill badges `rounded-full` |
+| Text — primary   | page title `text-2xl font-semibold tracking-tight text-text-primary` (`h1`); card titles `text-lg font-semibold text-text-primary`; long-form body `text-base leading-7 text-text-primary` |
+| Text — secondary | eyebrow titles `text-xs font-semibold tracking-wide text-text-secondary uppercase` (`eyebrowTitleClassName`); company `text-base text-text-secondary`; empty/fallback copy `text-sm text-text-muted` |
+| Spacing          | column `mx-auto max-w-200 flex-col gap-6`; cards `p-6`; info cards `p-4 gap-3`; card body `mt-4`; skill groups `gap-4`, badges `gap-2` |
+| Hover state      | Back link `text-text-secondary hover:text-accent`; buttons as In-app primary / secondary |
+| Shadow           | cards `shadow-sm` |
+| Accent usage     | Research Company = In-app primary + `Search size-4`; Apply Now = full-width `h-12 rounded-lg bg-accent text-base` primary |
+
+**Pattern notes:**
+
+- **Tinted icon tile** (`iconTileClassName`: `size-8 rounded-lg`, info cards `size-10`) — one soft background + matching icon colour per meaning: salary `bg-success-lightest text-success`, location `bg-info-lightest text-info-dark`, job type / research `bg-accent-muted text-accent`, date / description `bg-surface-secondary text-text-secondary`, match reasoning `bg-success-lightest text-success`. Icons `size-4` (`size-5` on info cards).
+- **Match score pill** (`JobHeader`): `rounded-full px-2 py-0.5 text-xs font-medium` coloured by `scoreTone()` — strong `bg-success-lightest text-success-foreground`, good `bg-info-lightest text-info-foreground`, weak `bg-warning/10 text-warning`; unscored `bg-surface-tertiary text-text-secondary` "Not scored". Separated from the company by a `size-1 rounded-full bg-text-muted` dot.
+- **Info cards** are a `dl` (`grid sm:grid-cols-2 lg:grid-cols-4 gap-4`): value `text-sm font-semibold text-text-primary truncate` with `title` for the full text, label below `text-xs font-medium tracking-wide text-text-secondary uppercase` (DOM order dt→dd, `flex-col-reverse`). Missing value = muted "—".
+- **Skill badges**: `inline-flex gap-1.5 rounded-full px-3 py-1 text-sm font-medium` + icon `size-3.5` — matched `bg-success-lightest text-success-foreground` + `Check`; gaps `bg-accent-muted text-accent` + `X` (follows the design, not the "red tags" in project-overview). Group label `text-sm text-text-secondary`; empty group → muted "None". The card is hidden for unscored jobs.
+- **Company Research card**: header row `p-6 border-b` (title + action), body is the ui-rules empty state (`px-6 py-16 text-center`, icon bubble `size-12 rounded-full border bg-surface shadow-sm`, title `text-base font-medium`, copy `text-sm text-text-muted max-w-sm`). Errors = Error banner inside the body above the empty state; pending swaps the copy for "Researching {company}…".
+- External links (View Job Post, Apply Now) open in a new tab with an `sr-only` "(opens in a new tab)".
+- `not-found.tsx` reuses the empty-state block inside a single card (`SearchX`) with a secondary "Back to Jobs" button.

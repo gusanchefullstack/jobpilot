@@ -129,6 +129,24 @@ export type Job = {
 // The columns the Find Jobs table renders — the list query selects only these.
 export type JobListItem = Pick<Job, "id" | "company" | "title" | "match_score" | "salary" | "found_at">;
 
+// The columns the job details page renders (company research arrives in Feature 13).
+export type JobDetail = Pick<
+  Job,
+  | "id"
+  | "title"
+  | "company"
+  | "location"
+  | "salary"
+  | "job_type"
+  | "description"
+  | "source_url"
+  | "match_score"
+  | "match_reason"
+  | "matched_skills"
+  | "missing_skills"
+  | "found_at"
+>;
+
 // ---------------------------------------------------------------------------
 // agent_logs
 // ---------------------------------------------------------------------------
