@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { createInsforgeServer } from "@/lib/insforge-server";
 import { formatTimeAgo } from "@/lib/time-ago";
-import type { ActivityEntry, DashboardStats } from "@/types";
+import type { ActivityEntry, ChartPoint, DashboardStats } from "@/types";
 
 // Shape returned by public.get_dashboard_stats() (migration 20261205231919).
 const dashboardStatsRowSchema = z.object({
@@ -83,4 +83,21 @@ export async function getRecentActivity(limit = 5): Promise<ActivityEntry[]> {
   const rows = z.array(activityRowSchema).parse(data);
   const now = new Date();
   return rows.map((row) => toActivityEntry(row, now));
+}
+
+// public.get_score_distribution() (migration 20261206001313): six buckets, always all present.
+const scoreBucketSchema = z.object({ bucket: z.string(), count: z.number().int().nonnegative() });
+
+// Feature 17: Match Score Distribution from the user's current scored jobs (DB, not
+// PostHog — events would count a job once per time it was found). Scoped by the JWT.
+export async function getScoreDistribution(): Promise<ChartPoint[]> {
+  const insforge = await createInsforgeServer();
+  const { data, error } = await insforge.database.rpc("get_score_distribution");
+  if (error) throw new Error(`Failed to load score distribution: ${error.message}`);
+
+  return z
+    .array(scoreBucketSchema)
+    .length(6)
+    .parse(data)
+    .map(({ bucket, count }) => ({ label: bucket, value: count }));
 }

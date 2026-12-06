@@ -231,7 +231,7 @@ All PostHog events must use these exact event names. Never invent new event name
 
 These four events are the only events in this project. Do not add more without updating this list first.
 
-`job_found` powers the Jobs Found Over Time and Match Score Distribution dashboard charts.
+`job_found` powers the Jobs Found Over Time dashboard chart. (Match Score Distribution reads the `jobs` table instead — Feature 17 — because events count a job once per time it was found.)
 `company_researched` powers the Company Research Activity dashboard chart.
 Always fire these with correct properties.
 
@@ -252,6 +252,9 @@ All environment variables defined in `.env.local` for development. Never hardcod
 | `ADZUNA_APP_KEY`                | lib/adzuna.ts          |
 | `NEXT_PUBLIC_POSTHOG_KEY`       | lib/posthog-client.ts  |
 | `NEXT_PUBLIC_POSTHOG_HOST`      | lib/posthog-client.ts  |
+| `POSTHOG_PERSONAL_API_KEY`      | lib/posthog-query.ts — server-only, `query:read` scope |
+| `POSTHOG_PROJECT_ID`            | lib/posthog-query.ts   |
+| `POSTHOG_API_HOST`              | lib/posthog-query.ts — app host (`https://us.posthog.com`), not the ingestion host |
 
 `NEXT_PUBLIC_` prefix means the variable is exposed to the browser. Never add `NEXT_PUBLIC_` to secret keys.
 

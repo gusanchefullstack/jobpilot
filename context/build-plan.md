@@ -448,6 +448,8 @@ Wire three dashboard charts to real PostHog event data for current user.
 - All three charts rendered with recharts
 - Empty state shown for each chart when no data exists yet
 
+As built: Match Score Distribution reads the `jobs` table through `get_score_distribution()`, not PostHog. `job_found` events count a job once for every time a search found it, and the table holds each job's current score once. Its buckets add `<50`, so every scored job is counted. The two PostHog charts share one HogQL query, cached per user for about 5 minutes. They show "Analytics isn't connected yet" when the server-only query key isn't set.
+
 ---
 
 ## Feature Count

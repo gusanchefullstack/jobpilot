@@ -269,7 +269,7 @@ Last updated: 2026-12-04 (Feature 13)
 
 ### Dashboard page — `app/(app)/dashboard/page.tsx` + `components/dashboard/`
 
-File: `components/dashboard/` (StatsBar, RecentActivity, ChartCard, AnalyticsCharts, ProfileBanner, styles.ts)
+File: `components/dashboard/` (StatsBar, RecentActivity, ChartCard, DashboardCharts, AnalyticsCharts, ProfileBanner, styles.ts)
 Last updated: 2026-12-05
 
 | Property         | Class |
@@ -291,6 +291,7 @@ Last updated: 2026-12-05
 - Stats loading (`StatsBarSkeleton`): same grid + card shell, `aria-hidden`, pulsing bars `animate-pulse rounded-sm bg-border` sized like label (`h-5 w-28`), value (`mt-2 h-9 w-16`), caption (`mt-3 h-5 w-20`). Stats error: one card `p-6 flex items-center gap-2 text-sm text-text-secondary`, `role="status"`, `CircleAlert` + "Couldn't load your stats. Refresh the page to try again."
 
 - Recent Activity card: title row `border-b border-border px-6 py-5`, list `p-6`. Dot = 16px ring `size-4 rounded-full border-2 border-surface` with an 8px `size-2` dot. Jobs found: `bg-success-light` / `bg-success-alt`. Company researched: `bg-info-light` / `bg-info`. Connector `w-px bg-border` between items. Empty: muted sentence + "Find jobs" accent link. Researched entries (Feature 16) render the title as a `Link` to `/find-jobs/[id]` with the same `text-sm font-medium text-text-primary` plus `underline-offset-2 hover:underline` (no colour change); jobs-found titles stay a `p`. Loading (`RecentActivitySkeleton`): same card + title row, 5 `aria-hidden` rows with a `size-4 rounded-full` dot and `h-5 w-48` / `mt-0.5 h-4 w-16` bars, all `animate-pulse bg-border`. Error: `p-6 flex items-center gap-2 text-sm text-text-secondary` + `CircleAlert size-5 text-error`, `role="status"`, under the title row.
-- ChartCard: title + a fixed-height chart area (`h-72` default, `h-80` beside Recent Activity) so client charts never shift the layout. Empty state: `BarChart3 size-6 text-text-muted` + "No data yet".
+- ChartCard: title + a fixed-height chart area (`h-72` default, `h-80` beside Recent Activity) so client charts never shift the layout. `status` (Feature 17) picks the body: `ready` → chart; `loading` → `h-full animate-pulse rounded-lg bg-border/60` block (Suspense fallback, `ChartCardSkeleton`); notices are centred `flex-col gap-2` with a `size-6` icon + `text-sm text-text-muted` line — `empty` `BarChart3 text-text-muted` "No data yet", `not_connected` `PlugZap text-text-muted` "Analytics isn't connected yet", `error` `CircleAlert text-error` "Couldn't load this chart" (`role="status"`).
+- Chart data (Feature 17): research = 7 bars labelled by UTC weekday ending today; jobs found = 30 daily points labelled "Nov 6" (recharts thins ticks); scores = six buckets `<50` … `90-100`.
 - Chart styling: colours are token vars (`var(--color-info)` research bars, `var(--color-success)` score bars, `var(--color-accent)` area with 20%→0 gradient, 3px stroke). Grid is horizontal only, `var(--color-border)` dashed `4 4`. Axes have no lines, ticks `12px var(--color-chart-axis)`. Bars `radius [4,4,0,0]`, `maxBarSize 40`. Tooltip uses a surface background, a border-colour 1px border, 8px radius and 12px text.
 - Profile banner (dashboard variant): `rounded-2xl border border-error/30 bg-surface p-6 shadow-sm`, `CircleAlert size-5 text-error` + "Your profile is X% complete", `text-sm text-text-secondary` sentence, CTA on the right. Lighter than the Profile page's `CompletionIndicator` (no missing-field chips or ring).

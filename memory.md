@@ -1,79 +1,71 @@
-# Memory — Feature 16, Recent Activity on Real Data (built, PR #14 open)
+# Memory — Feature 17, Analytics Charts (built, PR #15 open) — build plan complete
 
-Last updated: 2026-12-05
+Last updated: 2026-12-06
 
 ## What was built
 
-- **Feature 15, Stats Bar on real data** (PR #13, commit `631927c`): covered by the previous memory; it is now in the stack.
-- **Feature 16, Recent Activity on real data** (`feature/16-recent-activity-data`, commit `79e83e7`, PR #14, base `feature/15-stats-real-data`):
-  - `migrations/20261205234411_recent-activity-function.sql`: `public.get_recent_activity(max_entries int = 5)`.
-    - Returns a json array, newest first, merging completed `agent_runs` (`kind: 'run'`) with researched jobs (`kind: 'research'`).
-    - The migration is **already applied** to the live InsForge project.
-  - `lib/dashboard-data.ts`: `getRecentActivity()` validates rows with a zod discriminated union and writes the entry text. Researched entries get `href: /find-jobs/[id]`.
-  - `lib/time-ago.ts`: `formatTimeAgo(date, now)`.
-  - `components/dashboard/RecentActivity.tsx`:
-    - async, fetches its own data;
-    - shows an error line inside the card when the read fails;
-    - researched titles are `Link`s;
-    - exports `RecentActivitySkeleton`.
-  - `dashboard/page.tsx`: `RecentActivity` sits in Suspense with the skeleton.
-  - `ActivityEntry.href?` added. `MOCK_RECENT_ACTIVITY` removed; only the chart series in `lib/mock-dashboard.ts` remain mock.
-  - **Docs updated:** `architecture.md`, `build-plan.md` §16, `progress-tracker.md` (Last = 16, Next = 17), `ui-registry.md`.
+- **Feature 17, Analytics Charts** (`feature/17-analytics-charts`, commit `939deff`, PR #15, base `feature/16-recent-activity-data`):
+  - `lib/posthog-query.ts` (server-only): `getEventSeries(userId)` runs one HogQL query (`POST /api/projects/{id}/query/`) and returns:
+    - `job_found` per UTC day for 30 days;
+    - `company_researched` per UTC day for 7 days.
+
+    Both are zero-filled. Results are cached about 5 minutes per user (`'use cache'` + `cacheLife`). `isPostHogQueryConfigured()` is checked outside the cache.
+  - `migrations/20261206001313_score-distribution-function.sql`: `get_score_distribution()` returns six buckets (`<50` … `90-100`). It is **already applied** to live InsForge.
+  - `lib/dashboard-data.ts`: `getScoreDistribution()`.
+  - `components/dashboard/DashboardCharts.tsx`: one async server card per chart, plus `ChartCardSkeleton`.
+  - `ChartCard`: `status` of ready / empty / not_connected / error / loading. It replaces `hasData`.
+  - `dashboard/page.tsx`: every section sits in its own Suspense.
+  - `lib/mock-dashboard.ts` deleted; nothing on the dashboard is mock any more.
+  - **Docs updated:** `architecture.md`, `build-plan.md` §17, `code-standards.md` (env vars), `library-docs.md` (PostHog query API section), `progress-tracker.md` (all 17 done), `ui-registry.md`.
+- **Earlier this session:** Feature 15 (PR #13, stats via `get_dashboard_stats()`) and Feature 16 (PR #14, activity via `get_recent_activity()`).
 
 ## Decisions made
 
-- **Every dashboard read is one Postgres function:**
-  - `SECURITY INVOKER` with an `auth.uid()` filter;
-  - `EXECUTE` granted to `authenticated` only;
-  - returns json;
-  - text wording stays in TypeScript.
-- **Research timestamp:** the dossier's `researchedAt` (in the jsonb), never `jobs.updated_at` or `found_at`, because re-discovery upserts touch both.
-- **Entries:**
-  - 5 newest;
-  - failed and running runs excluded;
-  - zero-result runs still shown;
-  - only researched entries link (search runs have no per-run job filter to link to).
-- **Time labels:** based on elapsed time; after 7 days they fall back to a UTC short date.
+- **Split chart sources:**
+  - Jobs Found Over Time and Company Research Activity come from PostHog (event history).
+  - Match Score Distribution comes from the DB. Events would count a job once per time it was found.
+- **Score buckets** include `<50`, are lower-inclusive, and count scored jobs only.
+- **PostHog access:**
+  - Uses `/query`, not PostHog Endpoints, so the queries stay in the repo.
+  - Server-only variables: `POSTHOG_PERSONAL_API_KEY` (`query:read`), `POSTHOG_PROJECT_ID`, `POSTHOG_API_HOST` (the app host, not the ingestion host).
+  - The user id is passed as a HogQL `values` placeholder.
+- **Personal API keys are created by the user, never by the agent.** The PostHog connector can't create them, and the key must not pass through the agent.
+- **Every dashboard DB read** is a `SECURITY INVOKER` Postgres function, granted to `authenticated` only.
 
 ## Problems solved
 
-- Checking order with a text sort is wrong: `completed_at::text` ("2026-12-05 22:…") and the ISO `researchedAt` ("2026-12-05T…") sort differently. Compare as timestamptz, which the function does.
-- Forced-failure tests (a temporary `_TEMP` function name, then reverted) show as "1 issue" in the Next dev overlay. That is the logged error and is expected.
+- `.env.local` once held only bare variable names (no `=`), so the app correctly treated PostHog as "not connected". Inspect it with the key masked (`sed` to the first 4 characters).
+- `.env.example` is ignored by git (the `.env*` rule in `.gitignore`), so new variable names are documented in `code-standards.md`.
+- Inside `'use cache'`, thrown errors are rebuilt as generic errors. Log details before throwing, and do the configuration check outside the cache. In dev, editing the file resets the cache (HMR hash), which is handy for forced-failure tests.
+- PostHog's raw `execute-sql` (via the connector) doesn't apply the test-account filter. It matches the app's raw HogQL, so it's the right thing to verify against.
+- There are two PostHog MCPs. The claude.ai connector is connected. The `posthog` plugin server needs `/mcp` authorization in an interactive session; it isn't needed.
 
 ## Current state
 
-- Everything is committed and pushed. Only this `memory.md` is uncommitted until it's committed.
+- All 17 build-plan features are built. Everything is committed and pushed; only this `memory.md` is uncommitted until it's committed.
 - **Verified live:**
-  - Correct newest-first order across both kinds.
-  - The researched link opens the job page.
-  - The anon key is denied (42501).
-  - The error state renders.
+  - Charts match PostHog (100 + 50 `job_found`, 4 `company_researched`) and SQL (buckets 1 / 5 / 16 / 42 / 3 / 3).
+  - The not-connected and error states work.
   - `tsc`, `eslint` and `next build` pass.
-- **Not checked on screen:**
-  - the loading skeletons (stats and activity);
-  - the empty state with real data;
-  - the date fallback after 7 days;
-  - narrow-width stacking.
+- `.env.local` has all three `POSTHOG_*` values set (I filled in the project id and host; the user added the key).
+- **Not checked visually:** the loading skeletons, narrow-width stacking, the empty states with real data, the activity date fallback.
 
 ## Next session starts with
 
-1. Check whether PRs #7–#14 have merged, and switch each next PR's base to `main` as earlier ones merge.
-2. Run `/architect feature 17`, Analytics Charts on PostHog data. Per build-plan §17, the three charts come from PostHog events for the current user:
-   - **Jobs Found Over Time:** `job_found` events, last 30 days, by day.
-   - **Match Score Distribution:** `job_found` `matchScore`, in buckets 50–60 … 90–100.
-   - **Company Research Activity:** `company_researched` events, last 7 days, by day.
+1. Merge the PR stack in order: #7 (Feature 09, base `main`) → #8 → #9 → #10 → #11 → #12 → #13 → #14 → #15. After each merge, switch the next PR's base to `main` (or rebase it). Check with `gh pr list`.
+2. Before deploying:
+   - add production URLs to InsForge `allowed_redirect_urls`;
+   - set up your own OAuth apps;
+   - set all environment variables, including the 3 `POSTHOG_*` ones, in the hosting environment.
 
-   It replaces the three remaining mock series, and empty states already exist (`ChartCard` "No data yet"). Branch from `feature/16-recent-activity-data` unless the stack has merged.
+   See the notes in `progress-tracker.md`.
 
 ## Open questions
 
-- **Feature 17:**
-  - Which events and properties does the server actually send? Check `lib/posthog-server.ts` and the agent code.
-  - How should the app query PostHog server-side (HogQL query API with a personal API key)?
-  - Should we fall back to the DB (an RPC like Features 15–16) if PostHog isn't configured?
-  - Note that the PostHog MCP needs re-authorization in this environment.
-- The match score buckets start at 50, so scores below 50 aren't counted. Decide in Feature 17.
-- Should trends come back later (via a `created_at` column on `jobs`)?
-- Some paths still have no deliberate test:
+- Should `.env.example` be tracked (adjust the `.gitignore` `.env*` rule)?
+- Should trends come back (via `jobs.created_at` or snapshots)?
+- On serverless hosting, the in-memory `'use cache'` may not persist between requests. Consider `'use cache: remote'` if PostHog rate limits become a problem.
+- These paths still have no deliberate test:
   - Feature 13: timeout mid-browse, blocked site;
-  - Feature 10: Adzuna down.
+  - Feature 10: Adzuna down;
+  - narrow-width dashboard layout.

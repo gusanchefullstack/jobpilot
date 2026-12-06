@@ -547,6 +547,32 @@ await posthog.shutdown(); // required — ensures event is sent
 - Call `posthog.identify(userId)` after login on client side
 - Call `posthog.reset()` on logout on client side
 
+### Reading Events Back (Query API) — Dashboard Charts
+
+The browser/ingestion token (`phc_…`) can only **send** events. Reading them needs a **personal API key** (`phx_…`, scope `query:read` only, project-scoped), server-only — see `lib/posthog-query.ts`.
+
+```typescript
+const response = await fetch(`${POSTHOG_API_HOST}/api/projects/${POSTHOG_PROJECT_ID}/query/`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${POSTHOG_PERSONAL_API_KEY}`, "Content-Type": "application/json" },
+  body: JSON.stringify({
+    name: "jobpilot dashboard event series", // shows in PostHog's query_log
+    query: { kind: "HogQLQuery", query: "SELECT … WHERE distinct_id = {user_id}", values: { user_id: userId } },
+  }),
+  signal: AbortSignal.timeout(15_000),
+});
+// → { results: any[][], columns: string[], … }
+```
+
+**Rules:**
+
+- `POSTHOG_API_HOST` is the **app** host (`https://us.posthog.com`), not `NEXT_PUBLIC_POSTHOG_HOST` (`us.i.posthog.com`, ingestion only)
+- Pass user input through `values` + `{placeholder}` (substituted as constants), never string interpolation
+- Events are keyed by `distinct_id` = InsForge user id (the server captures with `distinctId: userId`); the project timezone is UTC, so `toDate(timestamp)` is a UTC day
+- `/query` is rate-limited and slow (1–3 s): one query per page for all series, wrapped in `'use cache'` + `cacheLife({ stale: 300, revalidate: 300, expire: 3600 })`, keyed by the user id argument
+- Throw on failure inside the cached function (errors aren't cached; they're rebuilt generic, so log details first); check configuration outside it
+- Not for exports or bulk reads — aggregate in HogQL and return a handful of rows
+
 ---
 
 ## @react-pdf/renderer
