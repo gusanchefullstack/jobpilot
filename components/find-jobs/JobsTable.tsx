@@ -3,13 +3,13 @@ import { Building2 } from "lucide-react";
 
 import { MatchScoreBar } from "@/components/find-jobs/MatchScoreBar";
 import { formatFoundAt } from "@/lib/job-display";
-import type { Job } from "@/types";
+import type { JobListItem } from "@/types";
 
 const headerCellClassName =
   "px-6 py-4 text-left text-xs font-medium tracking-wide whitespace-nowrap text-text-secondary uppercase";
 
 type Props = {
-  jobs: Job[];
+  jobs: JobListItem[];
   now: Date;
 };
 

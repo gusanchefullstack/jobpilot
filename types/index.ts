@@ -126,6 +126,9 @@ export type Job = {
   updated_at: string;
 };
 
+// The columns the Find Jobs table renders — the list query selects only these.
+export type JobListItem = Pick<Job, "id" | "company" | "title" | "match_score" | "salary" | "found_at">;
+
 // ---------------------------------------------------------------------------
 // agent_logs
 // ---------------------------------------------------------------------------
