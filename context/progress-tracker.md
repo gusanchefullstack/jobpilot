@@ -7,8 +7,8 @@ Update this file after every completed feature. Any AI agent reading this should
 ## Current Status
 
 **Phase:** 5 — Dashboard
-**Last completed:** 16 Recent Activity — Real Data
-**Next:** 17 Analytics Charts — PostHog Data
+**Last completed:** 17 Analytics Charts — PostHog Data
+**Next:** none — all 17 features in build-plan.md are built (merge the PR stack #7–#15)
 
 ---
 
@@ -44,7 +44,7 @@ Update this file after every completed feature. Any AI agent reading this should
 - [x] 14 Dashboard Page — Full UI
 - [x] 15 Stats Bar — Real Data
 - [x] 16 Recent Activity — Real Data
-- [ ] 17 Analytics Charts — PostHog Data
+- [x] 17 Analytics Charts — PostHog Data
 
 ---
 
@@ -101,6 +101,15 @@ Update this file after every completed feature. Any AI agent reading this should
 - 2026-12-04 — 13 Degrade, don't fail: no domain / wrong site / browse error / timeout → dossier from job + profile, `sources: []`, a `warning` log. Only a failed synthesis or save is an error (nothing saved). `sources` + `researchedAt` are server-set (GPT's sources ignored); no migration — `researchedAt` lives in the JSON.
 - 2026-12-04 — 13 Stack: `@browserbasehq/stagehand` **4.x** (current), not the v2/v3 API in the old library-docs — `browserbase.launch()` + `Stagehand.create()`, `extract(instruction, schema, { timeout })` → `{ data }`. `package.json` `overrides` shares our zod with Stagehand (it pins its own; two copies break the schema types). Added to `serverExternalPackages`. Link fields must be `z.url()` or Stagehand returns element ids.
 - 2026-12-04 — 13 UI: dossier in the Company Research card (overview, tech stack tags, culture, why this role, **Your edge** accent panel, gaps, smart questions, interview prep, sources). Header shows "Researched {time}" + secondary "Research again" (overwrites); while re-running the old dossier stays with a status line; a failed re-run keeps it. `getJob` now selects `company_research`, parsed with `storedDossierSchema` (invalid → empty state).
+- 2026-12-06 — 17 Sources (agreed in /architect): split. Jobs Found Over Time (30 days) and Company Research Activity (7 days) come from PostHog. These are event histories the DB can't rebuild: `found_at` resets, and a dossier keeps only its latest `researchedAt`. Match Score Distribution comes from the DB, through `get_score_distribution()` (migration `20261206001313`). It shows current jobs, each counted once, consistent with Avg. Match Rate, and works without PostHog.
+- 2026-12-06 — 17 Buckets: `<50`, `50-60`, `60-70`, `70-80`, `80-90`, `90-100`, lower-inclusive (60 goes in 60–70, 100 in 90–100). Every scored job lands in exactly one bar; unscored jobs are left out.
+- 2026-12-06 — 17 PostHog access:
+  - Uses the `/query` API, not PostHog Endpoints, so the HogQL stays in the repo.
+  - One HogQL query returns both events by UTC day; series are zero-filled in TypeScript.
+  - Server-only variables `POSTHOG_PERSONAL_API_KEY` (`query:read`), `POSTHOG_PROJECT_ID` (785848) and `POSTHOG_API_HOST` (`https://us.posthog.com`). The key is created by the user, never by the agent.
+  - The user id is passed as a HogQL `values` placeholder, UUID-checked first.
+- 2026-12-06 — 17 Cache: `'use cache'` with `cacheLife({ stale: 300, revalidate: 300, expire: 3600 })` per user id. A new search reaches the PostHog charts within about 5 minutes; stats, activity and the score chart are live. Errors are thrown inside the cache, so they aren't cached; configuration is checked outside it.
+- 2026-12-06 — 17 States: each chart is its own async server card (`DashboardCharts.tsx`) in its own `<Suspense>` with `ChartCardSkeleton`. `ChartCard` takes a `status` of ready, empty ("No data yet"), not_connected ("Analytics isn't connected yet"), error ("Couldn't load this chart", logged) or loading. `lib/mock-dashboard.ts` is deleted; nothing on the dashboard is mock any more.
 - 2026-12-05 — 16 Activity query (agreed in /architect): Postgres function `public.get_recent_activity(max_entries)` (migration `20261205234411_recent-activity-function.sql`), same pattern as 15 — `UNION ALL` of completed `agent_runs` (timed by `completed_at`) and jobs with a dossier (timed by the dossier's `researchedAt`, **not** `updated_at`, which re-discovery touches), sorted + limited in SQL, returned as a json array of raw fields. Dossiers without an ISO `researchedAt` are skipped instead of failing the cast. Wording ("Found 1 job / N jobs for …", "Researched …") and `formatTimeAgo()` live in TypeScript.
 - 2026-12-05 — 16 Entries: 5 newest; failed/running runs excluded; zero-result runs still show; only the latest research per job (dossier is overwritten). Researched titles link to `/find-jobs/[id]`; jobs-found entries stay plain text (no per-run job filter exists). Time labels are elapsed-time based ("just now" → "N mins/hours ago" → "Yesterday" → "N days ago" → UTC "Nov 28" after 7 days).
 - 2026-12-05 — 16 States: `RecentActivity` is async inside `<Suspense fallback={<RecentActivitySkeleton />}>`; a failed read logs and shows "Couldn't load recent activity" inside the card; the existing empty state stays. `MOCK_RECENT_ACTIVITY` removed — only chart series remain mock (17).

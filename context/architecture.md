@@ -87,7 +87,8 @@
 │   │   ├── ProfileBanner.tsx              → server: requireUser + saved profile completion → banner (hidden at 100% / on read error)
 │   │   ├── StatsBar.tsx                   → async: requireUser + getDashboardStats() → four stat cards (caption each), error card; StatsBarSkeleton fallback
 │   │   ├── RecentActivity.tsx             → async: requireUser + getRecentActivity() → timeline (green jobs found / blue researched, researched titles link to the job), empty + error states; RecentActivitySkeleton fallback
-│   │   ├── ChartCard.tsx                  → titled card, fixed chart height, "No data yet" state; hasChartData()
+│   │   ├── ChartCard.tsx                  → titled card, fixed chart height, status: ready / empty / not_connected / error / loading; hasChartData()
+│   │   ├── DashboardCharts.tsx            → async server cards (research + jobs found from PostHog, scores from DB) + ChartCardSkeleton
 │   │   ├── AnalyticsCharts.tsx            → client recharts: research bars, jobs-over-time area, score bars (render after mount)
 │   │   └── styles.ts                      → dashboard card classes
 │   ├── resume/
@@ -137,13 +138,13 @@
 │   ├── job-display.ts                     → scoreTone(), formatFoundAt() relative dates (client-safe)
 │   ├── find-jobs.ts                       → find request/response zod schemas + discoveryMessage() banner copy (client-safe)
 │   ├── job-match-schema.ts                → zod schema for GPT match output (score clamped, skill lists repaired)
-│   ├── dashboard-data.ts                  → getDashboardStats() / getRecentActivity() — rpc get_dashboard_stats / get_recent_activity, zod-validated, entries worded here (server-only)
+│   ├── dashboard-data.ts                  → getDashboardStats() / getRecentActivity() / getScoreDistribution() — rpc get_dashboard_stats / get_recent_activity / get_score_distribution, zod-validated, entries worded here (server-only)
 │   ├── time-ago.ts                        → formatTimeAgo(date, now): "just now" … "Yesterday" … "Nov 28" (client-safe)
-│   ├── mock-dashboard.ts                  → mock chart series (Feature 14; replaced by 17)
 │   ├── utils.ts                           → MATCH_THRESHOLD (70) + shared helpers
 │   ├── browserbase.ts                     → Stagehand v4: launchResearchBrowser() (Browserbase, 120s api_timeout) + createStagehand() (server-only)
 │   ├── research-schema.ts                 → zod: Stagehand extract shapes, domain lookup, dossier (lenient), stored dossier, research API contract
 │   ├── adzuna.ts                          → Adzuna client: parseLocation(), searchJobs(), toJobType(), formatSalary() (server-only)
+│   ├── posthog-query.ts                   → getEventSeries(userId): one HogQL /query call (personal API key) → zero-filled daily job_found (30d) + company_researched (7d); 'use cache' ~5 min per user (server-only)
 │   └── posthog-server.ts                  → createPostHogServer() — posthog-node, flushAt 1 / flushInterval 0 (null when unconfigured)
 └── types/
     └── index.ts                           → Global TypeScript types
@@ -248,6 +249,7 @@ Source of truth: `migrations/` (applied with `npx -y @insforge/cli db migrations
 | ----------------------- | ----------------------------------------------------------------------------------------- |
 | `get_dashboard_stats()` | json `{ total_jobs, avg_match_rate (int, null if none scored), companies_researched, jobs_this_week }` — Feature 15 |
 | `get_recent_activity(max_entries int = 5)` | json array, newest first (limit clamped 1–20): `{ kind: 'run', id, occurred_at = completed_at, jobs_found, job_title }` for completed runs and `{ kind: 'research', id (job), occurred_at = dossier researchedAt, job_title, company }` for researched jobs — Feature 16 |
+| `get_score_distribution()` | json array of six `{ bucket, count }` (`<50`, `50-60` … `90-100`, lower-inclusive; zeros included), scored jobs only — Feature 17 |
 
 `jobs.found_at` is "last seen by a search": re-discovery upserts refresh it, so "jobs this week" includes re-found jobs, and past totals can't be rebuilt from it (no `created_at` on `jobs`).
 
@@ -449,6 +451,7 @@ Rules the AI agent must never violate:
 - All InsForge server-side writes use `createInsforgeServer()` — never the browser client.
 - No hardcoded hex values or raw Tailwind color classes in components — use CSS variables from ui-tokens.md. Recharts gets colours as `var(--color-…)` strings.
 - Recharts charts render only after mount (it calls Math.random() while rendering, which breaks the Cache Components prerender); their card reserves a fixed height.
+- PostHog is read only server-side (`lib/posthog-query.ts`) with the personal API key — never from the browser and never with `NEXT_PUBLIC_` variables. The user id goes into HogQL as a `values` placeholder, never spliced into the string. Cached functions take the user id as an argument and never read cookies.
 - Every Stagehand action is wrapped in try/catch. Failures are logged to agent_logs, never thrown to crash the run.
 - Company research always returns a dossier when the browser side fails — GPT-4o synthesizes from the job posting and profile alone. Only a failed synthesis (or missing keys) is an error, and then nothing is saved.
 - Browserbase sessions are always closed (stagehand.close() + browser.close() in finally) — never leave sessions open.
