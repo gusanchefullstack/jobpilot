@@ -174,6 +174,9 @@ const { error } = await insforge.database
 - Always handle the `error` return — never assume success
 - Use `.single()` when expecting exactly one row; `.maybeSingle()` when the row may not exist yet (e.g. `profiles` before first save)
 - Upsert: `.upsert([row], { onConflict: "id" })` (postgrest-js) — only the columns in `row` are written on conflict
+- Never splice user text into `.or()` / `.ilike()` raw — use `containsPattern()` (`lib/jobs-data.ts`): LIKE-escape `\ % _`, drop `*`, double-quote with `\` and `"` escaped
+- Paged lists: `.select(cols, { count: "exact" }).range(from, to)`; a range past the last row errors with `PGRST103` (not an empty list) — handle it. Counts only: `{ count: "exact", head: true }`
+- `null` scores: Postgres sorts NULL first on DESC — pass `nullsFirst: false`
 
 ---
 

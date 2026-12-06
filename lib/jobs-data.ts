@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createInsforgeServer } from "@/lib/insforge-server";
-import { JOBS_PAGE_SIZE, type JobsQuery } from "@/lib/jobs-query";
+import { hasActiveFilters, JOBS_PAGE_SIZE, type JobsQuery } from "@/lib/jobs-query";
 import { MATCH_THRESHOLD } from "@/lib/utils";
 import type { JobListItem } from "@/types";
 
@@ -15,54 +15,92 @@ export type JobsPage = {
   pageCount: number;
 };
 
-// Safety bound for the in-memory pass below (a search adds at most 10 jobs).
-const MAX_JOBS_LOADED = 1000;
+type InsforgeServer = Awaited<ReturnType<typeof createInsforgeServer>>;
 
-function compareJobs(sort: JobsQuery["sort"]) {
-  const time = (job: JobListItem) => new Date(job.found_at).getTime();
-  return (a: JobListItem, b: JobListItem): number => {
-    if (sort === "newest") return time(b) - time(a);
-    if (sort === "oldest") return time(a) - time(b);
-    // Match Score: highest first, unscored last, newest breaks ties
-    const scoreA = a.match_score ?? -1;
-    const scoreB = b.match_score ?? -1;
-    return scoreB - scoreA || time(b) - time(a);
-  };
+const LIST_COLUMNS = "id, company, title, match_score, salary, found_at";
+
+// PostgREST answers a range that starts past the last row with this code.
+const RANGE_NOT_SATISFIABLE = "PGRST103";
+
+// Builds a PostgREST `ilike` value meaning "contains `text`", literally:
+// 1. SQL LIKE: escape `\`, `%`, `_` so they match themselves.
+// 2. PostgREST: drop `*` (its wildcard alias, not escapable), then wrap in
+//    double quotes with `\` and `"` escaped so `,` `.` `:` `()` can't break the `or=` list.
+export function containsPattern(text: string): string {
+  const like = text.replace(/\*/g, "").replace(/[\\%_]/g, (char) => `\\${char}`);
+  const quoted = like.replace(/[\\"]/g, (char) => `\\${char}`);
+  return `"*${quoted}*"`;
 }
 
-// Feature 10: loads the user's jobs (list columns only) and filters/sorts/pages in memory.
-// Feature 11: same signature, with filter/sort/page moved into the query.
+// One filtered + sorted query for the list; `count: "exact"` comes back with the page.
+function listQuery(insforge: InsforgeServer, userId: string, query: JobsQuery, head = false) {
+  let builder = insforge.database
+    .from("jobs")
+    .select(LIST_COLUMNS, { count: "exact", head })
+    .eq("user_id", userId);
+
+  if (query.match === "high") builder = builder.gte("match_score", MATCH_THRESHOLD);
+  if (query.match === "low") builder = builder.lt("match_score", MATCH_THRESHOLD);
+
+  const needle = query.q.replace(/\*/g, "").trim();
+  if (needle) {
+    const pattern = containsPattern(needle);
+    builder = builder.or(`company.ilike.${pattern},title.ilike.${pattern}`);
+  }
+
+  if (query.sort === "score") {
+    // Unscored last, newest breaks ties
+    builder = builder
+      .order("match_score", { ascending: false, nullsFirst: false })
+      .order("found_at", { ascending: false });
+  } else {
+    builder = builder.order("found_at", { ascending: query.sort === "oldest" });
+  }
+  // Final tie-breaker keeps pages stable
+  return builder.order("id", { ascending: true });
+}
+
+async function fetchPage(insforge: InsforgeServer, userId: string, query: JobsQuery, page: number) {
+  const from = (page - 1) * JOBS_PAGE_SIZE;
+  return listQuery(insforge, userId, query).range(from, from + JOBS_PAGE_SIZE - 1);
+}
+
+// Feature 11: filter, sort and page in the database — one query on the normal path.
 export async function getJobsPage(userId: string, query: JobsQuery): Promise<JobsPage> {
   const insforge = await createInsforgeServer();
-  const { data, error } = await insforge.database
-    .from("jobs")
-    .select("id, company, title, match_score, salary, found_at")
-    .eq("user_id", userId)
-    .order("found_at", { ascending: false })
-    .limit(MAX_JOBS_LOADED);
-  if (error) throw new Error(`Failed to load jobs: ${error.message}`);
+
+  let page = query.page;
+  let result = await fetchPage(insforge, userId, query, page);
+
+  // Stale URL past the last page: count, then quietly show the last page
+  if (result.error?.code === RANGE_NOT_SATISFIABLE) {
+    const { count, error } = await listQuery(insforge, userId, query, true);
+    if (error) throw new Error(`Failed to count jobs: ${error.message}`);
+    page = Math.max(1, Math.ceil((count ?? 0) / JOBS_PAGE_SIZE));
+    result = await fetchPage(insforge, userId, query, page);
+  }
+  if (result.error) throw new Error(`Failed to load jobs: ${result.error.message}`);
+
+  const total = result.count ?? 0;
+  let totalUnfiltered = total;
+  // Only an empty filtered result needs the unfiltered count (which empty state to show)
+  if (total === 0 && hasActiveFilters(query)) {
+    const { count, error } = await insforge.database
+      .from("jobs")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", userId);
+    if (error) throw new Error(`Failed to count jobs: ${error.message}`);
+    totalUnfiltered = count ?? 0;
+  }
 
   // PostgREST rows are untyped; the shape is guaranteed by the select + migration
-  const all: JobListItem[] = data ?? [];
-  const needle = query.q.toLowerCase();
-
-  const filtered = all.filter((job) => {
-    if (needle && !`${job.company} ${job.title}`.toLowerCase().includes(needle)) return false;
-    if (query.match === "high") return job.match_score !== null && job.match_score >= MATCH_THRESHOLD;
-    if (query.match === "low") return job.match_score !== null && job.match_score < MATCH_THRESHOLD;
-    return true;
-  });
-
-  const sorted = [...filtered].sort(compareJobs(query.sort));
-  const pageCount = Math.max(1, Math.ceil(sorted.length / JOBS_PAGE_SIZE));
-  const page = Math.min(query.page, pageCount);
-  const start = (page - 1) * JOBS_PAGE_SIZE;
+  const jobs: JobListItem[] = result.data ?? [];
 
   return {
-    jobs: sorted.slice(start, start + JOBS_PAGE_SIZE),
-    total: sorted.length,
-    totalUnfiltered: all.length,
-    page,
-    pageCount,
+    jobs,
+    total,
+    totalUnfiltered,
+    page: Math.min(page, Math.max(1, Math.ceil(total / JOBS_PAGE_SIZE))),
+    pageCount: Math.max(1, Math.ceil(total / JOBS_PAGE_SIZE)),
   };
 }

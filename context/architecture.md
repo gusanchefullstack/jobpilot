@@ -124,7 +124,7 @@
 │   ├── resume-pdf.tsx                     → renderToBuffer + one-page check (server-only)
 │   ├── resume-pdf-tokens.ts               → PDF colours/sizes (documented hex exception)
 │   ├── jobs-query.ts                      → Find Jobs URL state: parse/build ?q&match&sort&page, pagination items (client-safe)
-│   ├── jobs-data.ts                       → getJobsPage(userId, query) — user's jobs from InsForge, filter/sort/page in memory (moves into the query in 11; server-only)
+│   ├── jobs-data.ts                       → getJobsPage(userId, query) — one InsForge query: filter/search/sort/page + count; containsPattern() escaping (server-only)
 │   ├── job-display.ts                     → scoreTone(), formatFoundAt() relative dates (client-safe)
 │   ├── find-jobs.ts                       → find request/response zod schemas + discoveryMessage() banner copy (client-safe)
 │   ├── job-match-schema.ts                → zod schema for GPT match output (score clamped, skill lists repaired)
