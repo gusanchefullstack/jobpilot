@@ -1,19 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { LogOut } from "lucide-react";
 import posthog from "posthog-js";
 
 import { signOut } from "@/actions/auth";
 import { Logo } from "@/components/layout/Logo";
+import { NavLinkList, NavLinks } from "@/components/layout/NavLinks";
 import { insforge } from "@/lib/insforge-client";
-
-const NAV_LINKS = [
-  { href: "/dashboard", label: "Dashboard" },
-  { href: "/find-jobs", label: "Find Jobs" },
-  { href: "/profile", label: "Profile" },
-];
 
 const START_BUTTON =
   "col-start-3 justify-self-end rounded-md bg-text-slate px-4 py-2.5 text-sm font-medium text-accent-foreground shadow-sm transition-colors hover:bg-overlay-dark";
@@ -47,15 +42,9 @@ export function Navbar({ variant = "public" }: Props) {
         <Logo preload />
 
         <nav aria-label="Main" className="hidden items-center gap-8 md:flex">
-          {NAV_LINKS.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="text-sm font-medium text-text-dark transition-colors hover:text-accent"
-            >
-              {link.label}
-            </Link>
-          ))}
+          <Suspense fallback={<NavLinkList pathname={null} />}>
+            <NavLinks />
+          </Suspense>
         </nav>
 
         {variant === "app" ? (

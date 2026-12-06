@@ -43,7 +43,7 @@
 │   ├── (app)/                             → Signed-in route group (static shell; pages call requireUser())
 │   │   ├── layout.tsx                     → App navbar + main container
 │   │   ├── dashboard/
-│   │   │   └── page.tsx                   → Main dashboard
+│   │   │   └── page.tsx                   → Dashboard grid: banner (Suspense) + stats, activity, charts (mock until 15–17)
 │   │   ├── profile/
 │   │   │   └── page.tsx                   → Profile form + resume management
 │   │   └── find-jobs/
@@ -77,15 +77,19 @@
 │   ├── ui/                                → shadcn/ui components only
 │   ├── layout/
 │   │   ├── Navbar.tsx
+│   │   ├── NavLinks.tsx                   → client: active link via usePathname (in <Suspense>, plain links as fallback)
 │   │   └── Footer.tsx
 │   ├── homepage/
 │   │   ├── Hero.tsx
 │   │   ├── HowItWorks.tsx
 │   │   └── Features.tsx
 │   ├── dashboard/
-│   │   ├── StatsBar.tsx
-│   │   ├── RecentActivity.tsx
-│   │   └── AnalyticsCharts.tsx
+│   │   ├── ProfileBanner.tsx              → server: requireUser + saved profile completion → banner (hidden at 100% / on read error)
+│   │   ├── StatsBar.tsx                   → four stat cards (trend badge or caption) from DashboardStats
+│   │   ├── RecentActivity.tsx             → timeline of ActivityEntry (green jobs found / blue researched) + empty state
+│   │   ├── ChartCard.tsx                  → titled card, fixed chart height, "No data yet" state; hasChartData()
+│   │   ├── AnalyticsCharts.tsx            → client recharts: research bars, jobs-over-time area, score bars (render after mount)
+│   │   └── styles.ts                      → dashboard card classes
 │   ├── resume/
 │   │   └── ResumeDocument.tsx             → react-pdf resume layout (server-only)
 │   ├── profile/
@@ -133,6 +137,7 @@
 │   ├── job-display.ts                     → scoreTone(), formatFoundAt() relative dates (client-safe)
 │   ├── find-jobs.ts                       → find request/response zod schemas + discoveryMessage() banner copy (client-safe)
 │   ├── job-match-schema.ts                → zod schema for GPT match output (score clamped, skill lists repaired)
+│   ├── mock-dashboard.ts                  → mock stats / activity / chart series (Feature 14; replaced by 15–17)
 │   ├── utils.ts                           → MATCH_THRESHOLD (70) + shared helpers
 │   ├── browserbase.ts                     → Stagehand v4: launchResearchBrowser() (Browserbase, 120s api_timeout) + createStagehand() (server-only)
 │   ├── research-schema.ts                 → zod: Stagehand extract shapes, domain lookup, dossier (lenient), stored dossier, research API contract
@@ -431,7 +436,8 @@ Rules the AI agent must never violate:
 - Agent code in `/agent` never imports from `/components` or `/actions`.
 - Server Actions never call agent functions. Agent functions are only called from API routes.
 - All InsForge server-side writes use `createInsforgeServer()` — never the browser client.
-- No hardcoded hex values or raw Tailwind color classes in components — use CSS variables from ui-tokens.md.
+- No hardcoded hex values or raw Tailwind color classes in components — use CSS variables from ui-tokens.md. Recharts gets colours as `var(--color-…)` strings.
+- Recharts charts render only after mount (it calls Math.random() while rendering, which breaks the Cache Components prerender); their card reserves a fixed height.
 - Every Stagehand action is wrapped in try/catch. Failures are logged to agent_logs, never thrown to crash the run.
 - Company research always returns a dossier when the browser side fails — GPT-4o synthesizes from the job posting and profile alone. Only a failed synthesis (or missing keys) is an error, and then nothing is saved.
 - Browserbase sessions are always closed (stagehand.close() + browser.close() in finally) — never leave sessions open.
