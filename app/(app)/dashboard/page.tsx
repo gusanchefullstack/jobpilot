@@ -8,18 +8,17 @@ import {
 import { ChartCard, hasChartData } from "@/components/dashboard/ChartCard";
 import { ProfileBanner } from "@/components/dashboard/ProfileBanner";
 import { RecentActivity } from "@/components/dashboard/RecentActivity";
-import { StatsBar } from "@/components/dashboard/StatsBar";
+import { StatsBar, StatsBarSkeleton } from "@/components/dashboard/StatsBar";
 import {
-  MOCK_DASHBOARD_STATS,
   MOCK_JOBS_OVER_TIME,
   MOCK_RECENT_ACTIVITY,
   MOCK_RESEARCH_ACTIVITY,
   MOCK_SCORE_DISTRIBUTION,
 } from "@/lib/mock-dashboard";
 
-// Feature 14: the banner reads the session + saved profile (inside <Suspense>,
-// no fallback — it just appears). Everything else is mock data in the static shell;
-// Features 15–17 swap in real stats, activity and PostHog series.
+// The banner (Feature 14) and stats (Feature 15) read the session, so each sits in
+// its own <Suspense>: the banner just appears, the stats stream in over a skeleton.
+// Activity and charts are still mock data in the static shell (Features 16–17).
 export default function Page() {
   return (
     <div className="flex w-full flex-col gap-6">
@@ -29,7 +28,9 @@ export default function Page() {
         <ProfileBanner />
       </Suspense>
 
-      <StatsBar stats={MOCK_DASHBOARD_STATS} />
+      <Suspense fallback={<StatsBarSkeleton />}>
+        <StatsBar />
+      </Suspense>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <RecentActivity entries={MOCK_RECENT_ACTIVITY} />

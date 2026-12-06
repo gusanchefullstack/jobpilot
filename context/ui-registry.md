@@ -270,24 +270,26 @@ Last updated: 2026-12-04 (Feature 13)
 ### Dashboard page — `app/(app)/dashboard/page.tsx` + `components/dashboard/`
 
 File: `components/dashboard/` (StatsBar, RecentActivity, ChartCard, AnalyticsCharts, ProfileBanner, styles.ts)
-Last updated: 2026-12-04
+Last updated: 2026-12-05
 
 | Property         | Class |
 | ---------------- | ----- |
 | Background       | cards `bg-surface` (`dashboardCardClassName`); page `bg-background` from the app shell |
 | Border           | `border border-border`; banner `border-error/30` |
-| Border radius    | cards `rounded-2xl`; trend badge `rounded-sm`; dots `rounded-full` |
+| Border radius    | cards `rounded-2xl`; skeleton bars `rounded-sm`; dots `rounded-full` |
 | Text — primary   | card titles `text-base font-semibold text-text-primary` (`dashboardCardTitleClassName`); stat value `text-3xl font-semibold text-text-primary`; activity title `text-sm font-medium text-text-primary` |
-| Text — secondary | stat label `text-sm font-medium text-text-secondary`; captions / timestamps / "vs last week" `text-xs text-text-muted` |
+| Text — secondary | stat label `text-sm font-medium text-text-secondary`; stat captions / timestamps `text-xs text-text-muted` |
 | Spacing          | page `flex-col gap-6`, grids `gap-6`; cards `p-6`; label → value `mt-2`, value → footer `mt-3`; title → chart `mt-6`; activity items `pb-6`, dot → text `gap-4` |
 | Hover state      | chart tooltip cursor `var(--color-surface-secondary)` (bars) / `var(--color-border)` line (area); empty-state link `hover:underline` |
 | Shadow           | `shadow-sm` on every card |
-| Accent usage     | trend badge `bg-success-lightest text-success-darker` (negative `bg-error/10 text-error`); banner CTA = In-app primary + `ArrowRight size-4` |
+| Accent usage     | banner CTA = In-app primary + `ArrowRight size-4`; stats error icon `CircleAlert size-5 text-error` |
 
 **Pattern notes:**
 
 - Layout: stats `grid sm:grid-cols-2 xl:grid-cols-4`; row 2 `lg:grid-cols-2` (Recent Activity · Company Research Activity); row 3 `lg:grid-cols-5` with `lg:col-span-3` (Jobs Found Over Time) + `lg:col-span-2` (Match Score Distribution).
-- Stat card is a `dl` cell: `dt` label, `dd` value, `dd` footer (`min-h-5`). Footer is a trend badge + "vs last week" when there's a trend, otherwise a caption ("Total researched", "New this week").
+- Stat card is a `dl` cell: `dt` label, `dd` value, `dd` caption (`min-h-5 text-xs text-text-muted`). Captions (Feature 15, no trend badges): "All time", "Across scored jobs" / "No scored jobs yet", "Total researched", "Last 7 days". Avg. Match Rate shows "—" when nothing is scored.
+- Stats loading (`StatsBarSkeleton`): same grid + card shell, `aria-hidden`, pulsing bars `animate-pulse rounded-sm bg-border` sized like label (`h-5 w-28`), value (`mt-2 h-9 w-16`), caption (`mt-3 h-5 w-20`). Stats error: one card `p-6 flex items-center gap-2 text-sm text-text-secondary`, `role="status"`, `CircleAlert` + "Couldn't load your stats. Refresh the page to try again."
+
 - Recent Activity card: title row `border-b border-border px-6 py-5`, list `p-6`. Dot = 16px ring `size-4 rounded-full border-2 border-surface` with an 8px `size-2` dot. Jobs found: `bg-success-light` / `bg-success-alt`. Company researched: `bg-info-light` / `bg-info`. Connector `w-px bg-border` between items. Empty: muted sentence + "Find jobs" accent link.
 - ChartCard: title + a fixed-height chart area (`h-72` default, `h-80` beside Recent Activity) so client charts never shift the layout. Empty state: `BarChart3 size-6 text-text-muted` + "No data yet".
 - Chart styling: colours are token vars (`var(--color-info)` research bars, `var(--color-success)` score bars, `var(--color-accent)` area with 20%→0 gradient, 3px stroke). Grid is horizontal only, `var(--color-border)` dashed `4 4`. Axes have no lines, ticks `12px var(--color-chart-axis)`. Bars `radius [4,4,0,0]`, `maxBarSize 40`. Tooltip uses a surface background, a border-colour 1px border, 8px radius and 12px text.

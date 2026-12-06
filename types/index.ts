@@ -190,10 +190,8 @@ export type DashboardStats = {
   /** Average match_score across scored jobs; null when nothing is scored yet. */
   avgMatchRate: number | null;
   companiesResearched: number;
+  /** Jobs whose found_at is in the last 7 days (re-discovery refreshes found_at). */
   jobsThisWeek: number;
-  /** Week-over-week change in percent; null when there's no previous week to compare. */
-  totalJobsTrend: number | null;
-  avgMatchRateTrend: number | null;
 };
 
 export type ActivityKind = "jobs_found" | "company_researched";

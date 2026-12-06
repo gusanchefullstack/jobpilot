@@ -1,79 +1,74 @@
-# Memory — Feature 14, Dashboard UI (built, PR #12 open)
+# Memory — Feature 15, Stats Bar on Real Data (built, PR #13 open)
 
 Last updated: 2026-12-05
 
 ## What was built
 
-- **Feature 14, Dashboard UI on mock data** (`feature/14-dashboard-ui`, commit `62f29c9`, PR #12, base `feature/13-company-research`):
-  - `app/(app)/dashboard/page.tsx`, top to bottom:
-    - the profile banner (in Suspense);
-    - `StatsBar`;
-    - Recent Activity next to the Company Research Activity chart;
-    - Jobs Over Time (3/5 width) next to Score Distribution (2/5).
-  - `components/dashboard/`:
-    - `StatsBar`;
-    - `RecentActivity`, a timeline with an empty state;
-    - `ChartCard`, a card shell with a "No data yet" state and `hasChartData()`;
-    - `AnalyticsCharts` (client), which holds the three recharts charts;
-    - `ProfileBanner` (async server component, real profile data);
-    - `styles.ts`, the shared card classes.
-  - `lib/mock-dashboard.ts`: `MOCK_DASHBOARD_STATS`, `MOCK_RECENT_ACTIVITY`, `MOCK_RESEARCH_ACTIVITY`, `MOCK_JOBS_OVER_TIME`, `MOCK_SCORE_DISTRIBUTION`.
-  - `types/index.ts`: `DashboardStats`, `ActivityKind`, `ActivityEntry`, `ChartPoint`.
-  - `components/layout/NavLinks.tsx` (client) highlights the active nav link (`text-accent`, `aria-current`). `Navbar` renders it in Suspense, with the plain list as the fallback.
-  - Deleted `components/layout/PagePlaceholder.tsx` (no longer used).
-  - `package.json`: added `recharts` ^3.11.3, which the user approved.
-- **Context docs updated:**
-  - `code-standards.md`: the approved-libraries list.
-  - `build-plan.md` §14.
-  - `ui-tokens.md`: activity-dot kinds.
-  - `library-docs.md`: new Recharts v3 section.
-  - `architecture.md`.
-  - `progress-tracker.md`: Last = 14, Next = 15.
-  - `ui-registry.md`: dashboard and Navbar entries.
+- **Feature 15, Stats Bar on real data** (`feature/15-stats-real-data`, commit `631927c`, PR #13, base `feature/14-dashboard-ui`):
+  - `migrations/20261205231919_dashboard-stats-function.sql`: `public.get_dashboard_stats()` returns json:
+    - `total_jobs`;
+    - `avg_match_rate` (int, null when nothing is scored);
+    - `companies_researched`;
+    - `jobs_this_week`.
+  - The migration is **already applied** to the live InsForge project.
+  - `lib/dashboard-data.ts` (server-only): `getDashboardStats()` calls `rpc("get_dashboard_stats")` and validates with zod. It takes no user id, because the function is scoped by the caller's JWT.
+  - `components/dashboard/StatsBar.tsx`:
+    - async: calls `requireUser()`, then fetches the data;
+    - shows captions only, no trend badges;
+    - shows an error card when the read fails;
+    - exports `StatsBarSkeleton`.
+  - `app/(app)/dashboard/page.tsx`: `StatsBar` sits in `<Suspense fallback={<StatsBarSkeleton />}>`.
+  - Trend fields are removed from `DashboardStats`. `MOCK_DASHBOARD_STATS` is removed from `lib/mock-dashboard.ts`.
+- **Docs updated:**
+  - `architecture.md`: function table, `found_at` note, invariant.
+  - `build-plan.md` §15.
+  - `library-docs.md`: RPC aggregate pattern.
+  - `progress-tracker.md`: Last = 15, Next = 16.
+  - `ui-registry.md`: stat captions, skeleton, error card.
 
 ## Decisions made
 
-- **Mock data:** each later feature replaces one export of `lib/mock-dashboard.ts`.
-  - Feature 15: stats.
-  - Feature 16: recent activity.
-  - Feature 17: the charts.
-  - Delete the file once it is empty.
-- **Stat cards:** "Jobs This Week" replaces "Applications". The research chart is "Company Research Activity", not applications, because the app has no application tracking.
-- **Activity kinds:** only two, `jobs_found` (success colour) and `company_researched` (info colour).
-- **Profile banner:** uses real data now. It is hidden when the profile is 100% complete or the profile read fails.
-- **Chart colours:** passed as `var(--color-…)` strings, never hex values. Charts use the chart-level `responsive` prop inside a fixed-height parent, not `ResponsiveContainer`.
-- **Average match rate:** shows "—" when it is null (no scored jobs). Trend badges hide when the trend is null.
+- **One Postgres function, not SDK queries:**
+  - `SECURITY INVOKER` with an `auth.uid()` filter.
+  - `EXECUTE` revoked from public/anon and granted to `authenticated` only.
+  - Reuse this pattern for any future aggregate.
+- **Trend badges dropped.** `jobs.found_at` is reset on every re-discovery upsert, and `jobs` has no `created_at`, so past totals can't be rebuilt. To bring trends back, add `created_at` or daily snapshots.
+- **Definitions:**
+  - Avg. Match Rate covers scored jobs only.
+  - Companies Researched counts rows with a dossier, not distinct companies.
+  - Jobs This Week is a rolling 7 days by `found_at`, in UTC, so re-found jobs count.
 
 ## Problems solved
 
-- **Recharts `Math.random()` during prerender:** caused a Next 16 "Blocking Route" error. Fixed by rendering the charts only on the client: the `useIsClient()` hook uses `useSyncExternalStore`, and the charts return null on the server.
-- **`usePathname` under Cache Components:** it suspends on dynamic routes such as `/find-jobs/[id]` and breaks the build unless it is wrapped in Suspense. Hence `NavLinks` sits in a Suspense boundary.
-- **Browser window resize:** doesn't work with the Chrome tools, so narrow-width layouts can't be checked that way.
+- `insforge db query` prints json columns as `[object Object]`; cast with `::text` to see them.
+- The anon key calling the function gets `42501` permission denied, which is expected and confirmed.
+- The dev session expired mid-verification. Ask the user to sign in; never sign in for them.
 
 ## Current state
 
 - Everything is committed and pushed. Only this `memory.md` is uncommitted until it's committed.
 - **Verified live:**
-  - The dashboard matches the design, and tooltips work.
-  - The banner shows when forced and is hidden for a complete profile.
-  - The active nav link is correct on the dashboard, find-jobs and job details pages.
-  - `tsc`, `eslint` and `next build` pass. `/dashboard` is a partial prerender.
-- **Not tested:** how the layout stacks at narrow widths.
+  - The cards show 70 / 71% / 3 / 70, matching SQL.
+  - The error card renders when the read fails.
+  - For a user with no jobs, SQL returns zeros and a null average (checked in SQL, not on screen).
+  - `tsc`, `eslint` and `next build` pass.
+- **Not checked visually:** the loading skeleton, and narrow-width stacking (still open from Feature 14).
 
 ## Next session starts with
 
-1. Check whether PRs #7–#12 have merged, and switch each next PR's base to `main` as earlier ones merge.
-2. Run `/architect feature 15`, Stats Bar on real data:
-   - COUNT of jobs;
-   - AVG `match_score`;
-   - COUNT of researched jobs;
-   - jobs in the last 7 days;
-   - the trends.
+1. Check whether PRs #7–#13 have merged, and switch each next PR's base to `main` as earlier ones merge.
+2. Run `/architect feature 16`, Recent Activity on real data. Per build-plan §16:
+   - merge completed `agent_runs` ("Found X jobs for [title]") with jobs that have a `company_research` dossier ("Researched [company]");
+   - sort newest first and take 5–10;
+   - work out `timeLabel` on the server;
+   - replace `MOCK_RECENT_ACTIVITY`.
 
-   It replaces `MOCK_DASHBOARD_STATS`. Branch from `feature/14-dashboard-ui` unless the stack has merged.
+   Branch from `feature/15-stats-real-data` unless the stack has merged.
 
 ## Open questions
 
-- How should the stat trends ("vs last week") be computed with real data? Decide this in Feature 15.
-- Narrow-width stacking needs a manual check in a resized browser.
-- Untested Feature 13 paths (timeout mid-browse, blocked site) and the Feature 10 path where Adzuna is down still have no deliberate test.
+- **Feature 16, research timestamp:** use the dossier's `researchedAt` (inside the jsonb), `jobs.updated_at`, or the `agent_logs` entries? `found_at` is not suitable.
+- Should trends come back later (via a `created_at` column on `jobs`)?
+- Some paths still have no deliberate test:
+  - Feature 13: timeout mid-browse, blocked site;
+  - Feature 10: Adzuna down.
